@@ -5,8 +5,14 @@
 <div th:replace="~{fragments/layout :: appShell(~{::#pageContent})}">
     <div id="pageContent" class="page-stack">
 
-        <div th:if="${successMessage}" class="alert alert-success" role="status" th:text="${successMessage}">
-            Workout logged.
+        <div th:if="${successMessage}" class="alert alert-success" role="status">
+            <span th:text="${successMessage}">Workout logged.</span>
+            <span th:if="${pointsAwarded}" style="margin-left: 8px; font-weight: 700; color: #FF7043;">
+                (+<span th:text="${pointsAwarded}">20</span> Points Earned!)
+            </span>
+        </div>
+        <div th:if="${infoMessage}" class="alert alert-info" role="status" th:text="${infoMessage}">
+            Workout already recorded.
         </div>
 
         <!-- Workout Summary Metrics -->
@@ -102,12 +108,20 @@
 
                     <p class="rec-safety-note" th:text="${rec.safetyNote}">Safety note</p>
 
-                    <form th:action="@{/workouts/log}" method="post" class="rec-log-form">
+                    <div th:if="${workoutCompletedToday}" class="task-completed-banner" style="display:flex; align-items:center; justify-content:center; gap:8px; padding:12px; background: rgba(0,230,118,0.12); border:1px solid #00E676; border-radius:8px; color:#00E676; font-weight:700;">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                        <span>Completed (+20 pts awarded today)</span>
+                    </div>
+
+                    <form th:if="${!workoutCompletedToday}" th:action="@{/workouts/complete-recommended}" method="post" class="rec-log-form">
                         <input type="hidden" name="title" th:value="${rec.name}">
                         <input type="hidden" name="workoutType" th:value="${rec.category}">
                         <input type="hidden" name="durationMin" th:value="${rec.estimatedDurationMin}">
                         <input type="hidden" name="caloriesBurned" th:value="${rec.approximateCalories}">
-                        <button type="submit" class="btn btn-secondary btn-block">Complete &amp; Log This Workout</button>
+                        <button type="submit" class="btn btn-primary btn-block" style="font-weight:700; letter-spacing:0.5px;">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="margin-right:6px;"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                            Complete Workout (+20 pts)
+                        </button>
                     </form>
                 </article>
             </div>

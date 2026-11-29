@@ -5,6 +5,16 @@
 <div th:replace="~{fragments/layout :: appShell(~{::#pageContent})}">
     <div id="pageContent" class="page-stack">
 
+        <div th:if="${successMessage}" class="alert alert-success" role="status" th:text="${successMessage}">
+            Task completed.
+        </div>
+        <div th:if="${infoMessage}" class="alert alert-info" role="status" th:text="${infoMessage}">
+            Task info.
+        </div>
+        <div th:if="${errorMessage}" class="alert alert-danger" role="alert" th:text="${errorMessage}">
+            Task error.
+        </div>
+
         <!-- Welcome & Completion Banner -->
         <section class="card hero-banner">
             <div class="hero-banner-text">
@@ -76,6 +86,97 @@
             <h3>No Fitness Profile Found</h3>
             <p class="text-muted">Complete your biometric profile to unlock personalized targets and BMI tracking.</p>
             <a th:href="@{/profile/edit}" class="btn btn-primary">Set Up Profile</a>
+        </section>
+
+        <!-- Today's Tasks Section -->
+        <section class="card panel-card" th:if="${todayTasks != null}">
+            <div class="panel-header">
+                <div>
+                    <div style="display:flex; align-items:center; gap:10px;">
+                        <h3>Today's Tasks</h3>
+                        <span class="status-pill" style="background:#FF5722; color:#FFFFFF; font-weight:700;"
+                              th:text="${todayTasks.pointsEarnedToday + ' / ' + todayTasks.totalPossiblePointsToday + ' pts Earned'}">
+                            0 / 65 pts Earned
+                        </span>
+                    </div>
+                    <p class="text-muted text-sm">One-click task tracking with automatic points calculation and leaderboard sync</p>
+                </div>
+                <div style="text-align:right;">
+                    <span style="font-size:13px; font-weight:700; color:#E0E6ED;"
+                          th:text="${todayTasks.completedTasksCount + ' of ' + todayTasks.totalTasksCount + ' Complete'}">0 of 5 Complete</span>
+                    <div class="progress-track" style="width:140px; margin-top:6px; height:8px;">
+                        <div class="progress-fill" th:style="'width:' + ${todayTasks.progressPercent} + '%;'"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Task Grid -->
+            <div class="daily-tasks-grid" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap:16px; margin-top:8px;">
+                <!-- Workout Task Item -->
+                <div class="card" style="background:#1E2530; border:1px solid #2C3545; padding:16px; border-radius:10px; display:flex; flex-direction:column; justify-content:space-between;"
+                     th:with="w=${todayTasks.workoutTask}">
+                    <div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                            <span class="status-pill" style="background:rgba(255,87,34,0.15); color:#FF7043;">Recommended Workout</span>
+                            <span th:if="${w.completed}" class="status-pill" style="background:rgba(0,230,118,0.15); color:#00E676; font-weight:700;">Completed</span>
+                            <span th:if="${!w.completed}" class="status-pill" style="background:rgba(142,155,174,0.15); color:#8E9BAE;">Pending</span>
+                        </div>
+                        <h4 style="margin:0 0 4px 0; font-size:16px; color:#FFFFFF;" th:text="${w.title}">Metabolic Conditioning</h4>
+                        <p class="text-muted text-sm" style="margin:0 0 8px 0;" th:text="${w.category}">HIIT &amp; Conditioning • 45 min</p>
+                        <div style="font-size:12px; color:#FF7043; font-weight:700; margin-bottom:12px;">
+                            <span th:if="${w.completed}" style="color:#00E676;">&#10003; +20 Points Earned</span>
+                            <span th:if="${!w.completed}">+20 Points Available</span>
+                            <span style="color:#8E9BAE; font-weight:400; margin-left:6px;" th:text="'(~' + ${w.calories} + ' kcal)'"></span>
+                        </div>
+                    </div>
+                    <div>
+                        <div th:if="${w.completed}" style="text-align:center; padding:8px; background:rgba(0,230,118,0.08); border-radius:6px; color:#00E676; font-size:13px; font-weight:700;">
+                            &#10003; Workout Finished
+                        </div>
+                        <form th:if="${!w.completed}" th:action="@{/dashboard/tasks/complete-workout}" method="post">
+                            <button type="submit" class="btn btn-primary btn-block btn-sm" style="font-weight:700;">
+                                Complete Workout (+20 pts)
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Meal Tasks Items -->
+                <div class="card" style="background:#1E2530; border:1px solid #2C3545; padding:16px; border-radius:10px; display:flex; flex-direction:column; justify-content:space-between;"
+                     th:each="meal : ${todayTasks.mealTasks}">
+                    <div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+                            <span class="status-pill" th:text="${meal.category}">Breakfast</span>
+                            <span th:if="${meal.completed}" class="status-pill" style="background:rgba(0,230,118,0.15); color:#00E676; font-weight:700;">Completed</span>
+                            <span th:if="${!meal.completed}" class="status-pill" style="background:rgba(142,155,174,0.15); color:#8E9BAE;">Pending</span>
+                        </div>
+                        <h4 style="margin:0 0 4px 0; font-size:16px; color:#FFFFFF;" th:text="${meal.title}">Meal Name</h4>
+                        <p class="text-muted text-sm" style="margin:0 0 8px 0;" th:text="${meal.details}">Macros</p>
+                        <div style="font-size:12px; color:#FF7043; font-weight:700; margin-bottom:12px;">
+                            <span th:if="${meal.completed}" style="color:#00E676;" th:text="'&#10003; +' + ${meal.pointsAwarded} + ' Points Earned'">+10 Points Earned</span>
+                            <span th:if="${!meal.completed}" th:text="'+' + ${meal.points} + ' Points Available'">+10 Points Available</span>
+                            <span style="color:#8E9BAE; font-weight:400; margin-left:6px;" th:text="'(' + ${meal.calories} + ' kcal)'"></span>
+                        </div>
+                    </div>
+                    <div>
+                        <div th:if="${meal.completed}" style="text-align:center; padding:8px; background:rgba(0,230,118,0.08); border-radius:6px; color:#00E676; font-size:13px; font-weight:700;">
+                            &#10003; Meal Consumed
+                        </div>
+                        <form th:if="${!meal.completed}" th:action="@{/dashboard/tasks/complete-meal}" method="post">
+                            <input type="hidden" name="mealType" th:value="${meal.category}">
+                            <input type="hidden" name="mealName" th:value="${meal.title}">
+                            <input type="hidden" name="calories" th:value="${meal.calories}">
+                            <label style="display:flex; align-items:center; gap:6px; font-size:11px; color:#8E9BAE; margin-bottom:8px; cursor:pointer;">
+                                <input type="checkbox" name="confirmed" value="true" required style="accent-color:#FF5722;">
+                                <span>I confirmed consumption</span>
+                            </label>
+                            <button type="submit" class="btn btn-primary btn-block btn-sm" style="font-weight:700;">
+                                Complete (<span th:text="'+' + ${meal.points} + ' pts'">+10 pts</span>)
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            </div>
         </section>
 
         <!-- Progress & Activity Row -->
@@ -208,8 +309,12 @@
 
             <div class="summary-grid" style="margin:0;">
                 <div class="summary-item">
-                    <span class="stat-label">Challenge Points</span>
+                    <span class="stat-label">Total Points</span>
                     <span class="stat-value accent-primary" th:text="${challengesOverview.totalPoints + ' pts'}">0 pts</span>
+                </div>
+                <div class="summary-item">
+                    <span class="stat-label">Challenge / Task</span>
+                    <span class="stat-value" th:text="${challengesOverview.challengePoints + ' / ' + challengesOverview.taskPoints + ' pts'}">0 / 0 pts</span>
                 </div>
                 <div class="summary-item">
                     <span class="stat-label">Active Challenges</span>

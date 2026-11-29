@@ -5,8 +5,17 @@
 <div th:replace="~{fragments/layout :: appShell(~{::#pageContent})}">
     <div id="pageContent" class="page-stack">
 
-        <div th:if="${successMessage}" class="alert alert-success" role="status" th:text="${successMessage}">
-            Meal logged.
+        <div th:if="${successMessage}" class="alert alert-success" role="status">
+            <span th:text="${successMessage}">Meal logged.</span>
+            <span th:if="${pointsAwarded}" style="margin-left: 8px; font-weight: 700; color: #FF7043;">
+                (+<span th:text="${pointsAwarded}">15</span> Points Earned!)
+            </span>
+        </div>
+        <div th:if="${infoMessage}" class="alert alert-info" role="status" th:text="${infoMessage}">
+            Already completed.
+        </div>
+        <div th:if="${errorMessage}" class="alert alert-danger" role="alert" th:text="${errorMessage}">
+            Error message.
         </div>
 
         <!-- Missing Profile Guidance -->
@@ -218,6 +227,56 @@
                     </div>
                 </div>
             </article>
+        </section>
+
+        <!-- Today's Recommended Meals with One-Click Completion -->
+        <section class="page-stack" th:if="${todayTasks != null && !#lists.isEmpty(todayTasks.mealTasks)}">
+            <div class="panel-header" style="margin-bottom:0;">
+                <div>
+                    <h2>Today's Recommended Meals</h2>
+                    <p class="text-muted text-sm">
+                        One-click meal completion with automatic points awards. Confirm consumption to record calories &amp; macros.
+                    </p>
+                </div>
+                <div class="status-pill" th:text="${todayTasks.pointsEarnedToday + ' / ' + todayTasks.totalPossiblePointsToday + ' pts Today'}">
+                    0 / 65 pts Today
+                </div>
+            </div>
+
+            <div class="food-rec-grid">
+                <article class="card rec-card" th:each="mealTask : ${todayTasks.mealTasks}">
+                    <div class="rec-header">
+                        <span class="status-pill" th:text="${mealTask.category}">Breakfast</span>
+                        <span class="rec-meta" style="color: #FF7043; font-weight: 700;" th:text="'+' + ${mealTask.points} + ' pts'">+10 pts</span>
+                    </div>
+                    <h3 th:text="${mealTask.title}">Meal Name</h3>
+                    <div class="rec-calorie-note"
+                         th:text="${mealTask.calories + ' kcal • ' + mealTask.details}">
+                        350 kcal
+                    </div>
+
+                    <div th:if="${mealTask.completed}" class="task-completed-banner" style="display:flex; align-items:center; justify-content:center; gap:8px; padding:10px 12px; background: rgba(0,230,118,0.12); border:1px solid #00E676; border-radius:6px; color:#00E676; font-weight:700; margin-top:12px;">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
+                        <span th:text="'Completed (+' + ${mealTask.pointsAwarded} + ' pts)'">Completed</span>
+                    </div>
+
+                    <form th:if="${!mealTask.completed}" th:action="@{/nutrition/complete-recommended}" method="post" style="margin-top:12px;">
+                        <input type="hidden" name="mealType" th:value="${mealTask.category}">
+                        <input type="hidden" name="mealName" th:value="${mealTask.title}">
+                        <input type="hidden" name="calories" th:value="${mealTask.calories}">
+                        <input type="hidden" name="date" th:value="${selectedDate}">
+
+                        <label style="display:flex; align-items:flex-start; gap:8px; font-size:12px; color:#8E9BAE; margin-bottom:10px; cursor:pointer;">
+                            <input type="checkbox" name="confirmed" value="true" required style="accent-color:#FF5722; margin-top:2px;">
+                            <span>I confirm that I consumed this meal <em style="font-size:11px; display:block; color:#6B7A90;">(Self-reported confirmation)</em></span>
+                        </label>
+
+                        <button type="submit" class="btn btn-primary btn-block" style="font-weight:700;">
+                            Complete Meal (+<span th:text="${mealTask.points}">10</span> pts)
+                        </button>
+                    </form>
+                </article>
+            </div>
         </section>
 
         <!-- Rule-Based Food Recommendations -->

@@ -3,8 +3,10 @@ package com.flexfit.backend.controller;
 import com.flexfit.backend.dto.request.WorkoutLogRequest;
 import com.flexfit.backend.dto.response.ApiResponse;
 import com.flexfit.backend.dto.response.RecommendedWorkoutDto;
+import com.flexfit.backend.dto.response.TaskCompletionResultDto;
 import com.flexfit.backend.dto.response.WorkoutLogDto;
 import com.flexfit.backend.dto.response.WorkoutSummaryDto;
+import com.flexfit.backend.service.DailyTaskService;
 import com.flexfit.backend.service.WorkoutService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
@@ -21,9 +23,25 @@ import java.util.Map;
 public class WorkoutController {
 
     private final WorkoutService workoutService;
+    private final DailyTaskService dailyTaskService;
 
-    public WorkoutController(WorkoutService workoutService) {
+    public WorkoutController(WorkoutService workoutService, DailyTaskService dailyTaskService) {
         this.workoutService = workoutService;
+        this.dailyTaskService = dailyTaskService;
+    }
+
+    @PostMapping("/complete-recommended")
+    public ResponseEntity<ApiResponse<TaskCompletionResultDto>> completeRecommended(
+            @AuthenticationPrincipal UserDetails userDetails,
+            @RequestBody(required = false) WorkoutLogRequest request) {
+        String title = request != null ? request.getTitle() : null;
+        String type = request != null ? request.getWorkoutType() : null;
+        Integer duration = request != null ? request.getDurationMin() : null;
+        Integer calories = request != null ? request.getCaloriesBurned() : null;
+
+        TaskCompletionResultDto result = dailyTaskService.completeRecommendedWorkout(
+                userDetails.getUsername(), title, type, duration, calories);
+        return ResponseEntity.ok(ApiResponse.success(result.getMessage(), result));
     }
 
     @GetMapping("/recommendations")

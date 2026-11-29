@@ -4,6 +4,8 @@ import java.util.List;
 
 public class ChallengesOverviewDto {
     private long totalPoints;
+    private long challengePoints;
+    private long taskPoints;
     private int activeCount;
     private int completedCount;
     private int availableCount;
@@ -18,6 +20,22 @@ public class ChallengesOverviewDto {
 
     public void setTotalPoints(long totalPoints) {
         this.totalPoints = totalPoints;
+    }
+
+    public long getChallengePoints() {
+        return challengePoints;
+    }
+
+    public void setChallengePoints(long challengePoints) {
+        this.challengePoints = challengePoints;
+    }
+
+    public long getTaskPoints() {
+        return taskPoints;
+    }
+
+    public void setTaskPoints(long taskPoints) {
+        this.taskPoints = taskPoints;
     }
 
     public int getActiveCount() {

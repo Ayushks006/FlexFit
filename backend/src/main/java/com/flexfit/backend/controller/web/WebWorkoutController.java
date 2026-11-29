@@ -2,9 +2,11 @@ package com.flexfit.backend.controller.web;
 
 import com.flexfit.backend.dto.request.WorkoutLogRequest;
 import com.flexfit.backend.dto.response.FitnessProfileDto;
+import com.flexfit.backend.dto.response.TaskCompletionResultDto;
 import com.flexfit.backend.dto.response.UserDto;
 import com.flexfit.backend.exception.ResourceNotFoundException;
 import com.flexfit.backend.service.AuthService;
+import com.flexfit.backend.service.DailyTaskService;
 import com.flexfit.backend.service.ProfileService;
 import com.flexfit.backend.service.WorkoutService;
 import jakarta.validation.Valid;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
 import java.util.List;
@@ -31,13 +34,16 @@ public class WebWorkoutController {
     private final AuthService authService;
     private final ProfileService profileService;
     private final WorkoutService workoutService;
+    private final DailyTaskService dailyTaskService;
 
     public WebWorkoutController(AuthService authService,
                                 ProfileService profileService,
-                                WorkoutService workoutService) {
+                                WorkoutService workoutService,
+                                DailyTaskService dailyTaskService) {
         this.authService = authService;
         this.profileService = profileService;
         this.workoutService = workoutService;
+        this.dailyTaskService = dailyTaskService;
     }
 
     @GetMapping("/workouts")
@@ -49,6 +55,27 @@ public class WebWorkoutController {
             model.addAttribute("workoutLogRequest", defaultReq);
         }
         return "web/workouts";
+    }
+
+    @PostMapping("/workouts/complete-recommended")
+    public String completeRecommendedWorkout(
+            @AuthenticationPrincipal UserDetails userDetails,
+            @RequestParam(name = "title", required = false) String title,
+            @RequestParam(name = "workoutType", required = false) String workoutType,
+            @RequestParam(name = "durationMin", required = false) Integer durationMin,
+            @RequestParam(name = "caloriesBurned", required = false) Integer caloriesBurned,
+            RedirectAttributes redirectAttributes) {
+
+        TaskCompletionResultDto result = dailyTaskService.completeRecommendedWorkout(
+                userDetails.getUsername(), title, workoutType, durationMin, caloriesBurned);
+
+        if (result.isDuplicate()) {
+            redirectAttributes.addFlashAttribute("infoMessage", result.getMessage());
+        } else {
+            redirectAttributes.addFlashAttribute("successMessage", result.getMessage());
+            redirectAttributes.addFlashAttribute("pointsAwarded", result.getPointsAwarded());
+        }
+        return "redirect:/workouts";
     }
 
     @PostMapping("/workouts/log")
@@ -85,6 +112,9 @@ public class WebWorkoutController {
             // Optional profile
         }
 
+        boolean workoutCompletedToday = currentUser != null
+                && dailyTaskService.isWorkoutCompletedToday(currentUser.getId());
+
         model.addAttribute("currentUser", currentUser);
         model.addAttribute("profile", profile);
         model.addAttribute("activePage", "workouts");
@@ -93,5 +123,7 @@ public class WebWorkoutController {
         model.addAttribute("recommendations", workoutService.getRecommendationsForUser(username));
         model.addAttribute("workoutSummary", workoutService.getWorkoutSummary(username));
         model.addAttribute("workoutHistory", workoutService.getWorkoutHistory(username));
+        model.addAttribute("workoutCompletedToday", workoutCompletedToday);
+        model.addAttribute("todayWorkoutPoints", DailyTaskService.POINTS_WORKOUT);
     }
 }

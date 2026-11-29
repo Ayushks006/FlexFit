@@ -10,6 +10,7 @@ import com.flexfit.backend.entity.UserChallenge;
 import com.flexfit.backend.entity.WorkoutLog;
 import com.flexfit.backend.exception.DuplicateResourceException;
 import com.flexfit.backend.repository.ChallengeRepository;
+import com.flexfit.backend.repository.DailyTaskCompletionRepository;
 import com.flexfit.backend.repository.FitnessProfileRepository;
 import com.flexfit.backend.repository.NutritionLogRepository;
 import com.flexfit.backend.repository.UserChallengeRepository;
@@ -168,6 +169,39 @@ class ChallengeAndLeaderboardServiceTest {
         LeaderboardResponseDto districtOnly = leaderboardService.getLeaderboard("athlete1", "district");
         assertEquals(1, districtOnly.getEntries().size());
         assertEquals("Downtown, California", districtOnly.getFilterLabel());
+    }
+
+    @Test
+    @DisplayName("Leaderboard integrates challenge points and daily task points accurately")
+    void testLeaderboardWithTaskPointsIntegration() {
+        DailyTaskCompletionRepository taskRepo = mock(DailyTaskCompletionRepository.class);
+        LeaderboardService serviceWithTasks = new LeaderboardService(
+                userRepository, fitnessProfileRepository, userChallengeRepository,
+                workoutLogRepository, challengeService, taskRepo);
+
+        when(userRepository.findByUsername("athlete1")).thenReturn(Optional.of(user1));
+        when(userChallengeRepository.findByUserIdOrderByJoinedAtDesc(1L)).thenReturn(List.of());
+        when(fitnessProfileRepository.findAll()).thenReturn(List.of());
+        when(userRepository.findAll()).thenReturn(List.of(user1, user2));
+
+        // User 1 has 150 challenge points + 35 daily task points = 185 total
+        when(userChallengeRepository.sumCompletedPointsByUserId(1L)).thenReturn(150L);
+        when(taskRepo.sumPointsByUserId(1L)).thenReturn(35L);
+
+        // User 2 has 100 challenge points + 100 daily task points = 200 total
+        when(userChallengeRepository.sumCompletedPointsByUserId(2L)).thenReturn(100L);
+        when(taskRepo.sumPointsByUserId(2L)).thenReturn(100L);
+
+        when(userChallengeRepository.countByUserIdAndCompletedTrue(anyLong())).thenReturn(1L);
+        when(workoutLogRepository.countByUserId(anyLong())).thenReturn(2L);
+
+        LeaderboardResponseDto response = serviceWithTasks.getLeaderboard("athlete1", "global");
+        assertEquals(2, response.getEntries().size());
+        // User 2 has 200 pts, User 1 has 185 pts
+        assertEquals("athlete2", response.getEntries().get(0).getUsername());
+        assertEquals(200L, response.getEntries().get(0).getTotalPoints());
+        assertEquals("athlete1", response.getEntries().get(1).getUsername());
+        assertEquals(185L, response.getEntries().get(1).getTotalPoints());
     }
 
     @Test

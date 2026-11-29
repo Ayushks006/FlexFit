@@ -5,10 +5,12 @@ import com.flexfit.backend.dto.response.LeaderboardResponseDto;
 import com.flexfit.backend.entity.FitnessProfile;
 import com.flexfit.backend.entity.User;
 import com.flexfit.backend.exception.ResourceNotFoundException;
+import com.flexfit.backend.repository.DailyTaskCompletionRepository;
 import com.flexfit.backend.repository.FitnessProfileRepository;
 import com.flexfit.backend.repository.UserChallengeRepository;
 import com.flexfit.backend.repository.UserRepository;
 import com.flexfit.backend.repository.WorkoutLogRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,17 +30,29 @@ public class LeaderboardService {
     private final UserChallengeRepository userChallengeRepository;
     private final WorkoutLogRepository workoutLogRepository;
     private final ChallengeService challengeService;
+    private final DailyTaskCompletionRepository dailyTaskCompletionRepository;
 
     public LeaderboardService(UserRepository userRepository,
                               FitnessProfileRepository fitnessProfileRepository,
                               UserChallengeRepository userChallengeRepository,
                               WorkoutLogRepository workoutLogRepository,
                               ChallengeService challengeService) {
+        this(userRepository, fitnessProfileRepository, userChallengeRepository, workoutLogRepository, challengeService, null);
+    }
+
+    @Autowired
+    public LeaderboardService(UserRepository userRepository,
+                              FitnessProfileRepository fitnessProfileRepository,
+                              UserChallengeRepository userChallengeRepository,
+                              WorkoutLogRepository workoutLogRepository,
+                              ChallengeService challengeService,
+                              DailyTaskCompletionRepository dailyTaskCompletionRepository) {
         this.userRepository = userRepository;
         this.fitnessProfileRepository = fitnessProfileRepository;
         this.userChallengeRepository = userChallengeRepository;
         this.workoutLogRepository = workoutLogRepository;
         this.challengeService = challengeService;
+        this.dailyTaskCompletionRepository = dailyTaskCompletionRepository;
     }
 
     @Transactional
@@ -86,7 +100,11 @@ public class LeaderboardService {
                 }
             }
 
-            long points = userChallengeRepository.sumCompletedPointsByUserId(u.getId());
+            long challengePoints = userChallengeRepository.sumCompletedPointsByUserId(u.getId());
+            long taskPoints = dailyTaskCompletionRepository != null
+                    ? dailyTaskCompletionRepository.sumPointsByUserId(u.getId())
+                    : 0;
+            long points = challengePoints + taskPoints;
             long completedChallenges = userChallengeRepository.countByUserIdAndCompletedTrue(u.getId());
             long completedWorkouts = workoutLogRepository.countByUserId(u.getId());
 

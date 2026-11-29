@@ -1,11 +1,15 @@
 package com.flexfit.backend.controller.web;
 
+import com.flexfit.backend.dto.request.MealCompletionRequest;
 import com.flexfit.backend.dto.request.ProfileUpdateRequest;
 import com.flexfit.backend.dto.response.FitnessProfileDto;
+import com.flexfit.backend.dto.response.TaskCompletionResultDto;
+import com.flexfit.backend.dto.response.TodayTasksSummaryDto;
 import com.flexfit.backend.dto.response.UserDto;
 import com.flexfit.backend.exception.ResourceNotFoundException;
 import com.flexfit.backend.service.AuthService;
 import com.flexfit.backend.service.ChallengeService;
+import com.flexfit.backend.service.DailyTaskService;
 import com.flexfit.backend.service.NutritionService;
 import com.flexfit.backend.service.ProfileService;
 import com.flexfit.backend.service.WorkoutService;
@@ -33,17 +37,20 @@ public class WebDashboardController {
     private final WorkoutService workoutService;
     private final NutritionService nutritionService;
     private final ChallengeService challengeService;
+    private final DailyTaskService dailyTaskService;
 
     public WebDashboardController(AuthService authService,
                                    ProfileService profileService,
                                    WorkoutService workoutService,
                                    NutritionService nutritionService,
-                                   ChallengeService challengeService) {
+                                   ChallengeService challengeService,
+                                   DailyTaskService dailyTaskService) {
         this.authService = authService;
         this.profileService = profileService;
         this.workoutService = workoutService;
         this.nutritionService = nutritionService;
         this.challengeService = challengeService;
+        this.dailyTaskService = dailyTaskService;
     }
 
     @GetMapping("/dashboard")
@@ -52,6 +59,9 @@ public class WebDashboardController {
         model.addAttribute("workoutSummary", workoutService.getWorkoutSummary(userDetails.getUsername()));
         model.addAttribute("nutritionSummary", nutritionService.getDailySummary(userDetails.getUsername(), LocalDate.now()));
         model.addAttribute("challengesOverview", challengeService.getChallengesOverview(userDetails.getUsername()));
+
+        TodayTasksSummaryDto todayTasks = dailyTaskService.getTodayTasksSummary(userDetails.getUsername());
+        model.addAttribute("todayTasks", todayTasks);
 
         if (profile != null) {
             int completion = profile.getProfileCompletionPercentage() != null
@@ -73,6 +83,40 @@ public class WebDashboardController {
         }
 
         return "web/dashboard";
+    }
+
+    @PostMapping("/dashboard/tasks/complete-workout")
+    public String completeWorkoutFromDashboard(
+            @AuthenticationPrincipal UserDetails userDetails,
+            RedirectAttributes redirectAttributes) {
+        TaskCompletionResultDto result = dailyTaskService.completeRecommendedWorkout(
+                userDetails.getUsername(), null, null, null, null);
+        if (result.isDuplicate()) {
+            redirectAttributes.addFlashAttribute("infoMessage", result.getMessage());
+        } else {
+            redirectAttributes.addFlashAttribute("successMessage", result.getMessage());
+        }
+        return "redirect:/dashboard";
+    }
+
+    @PostMapping("/dashboard/tasks/complete-meal")
+    public String completeMealFromDashboard(
+            @AuthenticationPrincipal UserDetails userDetails,
+            @ModelAttribute MealCompletionRequest request,
+            RedirectAttributes redirectAttributes) {
+        if (request.getConfirmed() == null || !request.getConfirmed()) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "Confirmation required: please confirm you consumed this meal.");
+            return "redirect:/dashboard";
+        }
+        TaskCompletionResultDto result = dailyTaskService.completeRecommendedMeal(
+                userDetails.getUsername(), request);
+        if (result.isDuplicate()) {
+            redirectAttributes.addFlashAttribute("infoMessage", result.getMessage());
+        } else {
+            redirectAttributes.addFlashAttribute("successMessage", result.getMessage());
+        }
+        return "redirect:/dashboard";
     }
 
     @GetMapping("/profile")

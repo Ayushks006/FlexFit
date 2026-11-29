@@ -1,10 +1,14 @@
 package com.flexfit.backend.controller.web;
 
+import com.flexfit.backend.dto.request.MealCompletionRequest;
 import com.flexfit.backend.dto.request.NutritionLogRequest;
 import com.flexfit.backend.dto.response.FitnessProfileDto;
+import com.flexfit.backend.dto.response.TaskCompletionResultDto;
+import com.flexfit.backend.dto.response.TodayTasksSummaryDto;
 import com.flexfit.backend.dto.response.UserDto;
 import com.flexfit.backend.exception.ResourceNotFoundException;
 import com.flexfit.backend.service.AuthService;
+import com.flexfit.backend.service.DailyTaskService;
 import com.flexfit.backend.service.NutritionService;
 import com.flexfit.backend.service.ProfileService;
 import jakarta.validation.Valid;
@@ -30,13 +34,16 @@ public class WebNutritionController {
     private final AuthService authService;
     private final ProfileService profileService;
     private final NutritionService nutritionService;
+    private final DailyTaskService dailyTaskService;
 
     public WebNutritionController(AuthService authService,
                                   ProfileService profileService,
-                                  NutritionService nutritionService) {
+                                  NutritionService nutritionService,
+                                  DailyTaskService dailyTaskService) {
         this.authService = authService;
         this.profileService = profileService;
         this.nutritionService = nutritionService;
+        this.dailyTaskService = dailyTaskService;
     }
 
     @GetMapping("/nutrition")
@@ -57,6 +64,34 @@ public class WebNutritionController {
             model.addAttribute("nutritionLogRequest", defaultReq);
         }
         return "web/nutrition";
+    }
+
+    @PostMapping("/nutrition/complete-recommended")
+    public String completeRecommendedMeal(
+            @AuthenticationPrincipal UserDetails userDetails,
+            @ModelAttribute MealCompletionRequest request,
+            @RequestParam(name = "date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            RedirectAttributes redirectAttributes) {
+
+        LocalDate targetDate = date != null ? date : LocalDate.now();
+
+        if (request.getConfirmed() == null || !request.getConfirmed()) {
+            redirectAttributes.addFlashAttribute("errorMessage",
+                    "Confirmation required: please check the box to confirm that you consumed this meal.");
+            return "redirect:/nutrition?date=" + targetDate;
+        }
+
+        TaskCompletionResultDto result = dailyTaskService.completeRecommendedMeal(
+                userDetails.getUsername(), request);
+
+        if (result.isDuplicate()) {
+            redirectAttributes.addFlashAttribute("infoMessage", result.getMessage());
+        } else {
+            redirectAttributes.addFlashAttribute("successMessage", result.getMessage());
+            redirectAttributes.addFlashAttribute("pointsAwarded", result.getPointsAwarded());
+        }
+
+        return "redirect:/nutrition?date=" + targetDate;
     }
 
     @PostMapping("/nutrition/log")
@@ -102,6 +137,8 @@ public class WebNutritionController {
             // Optional profile
         }
 
+        TodayTasksSummaryDto todayTasks = dailyTaskService.getTodayTasksSummary(username);
+
         model.addAttribute("currentUser", currentUser);
         model.addAttribute("profile", profile);
         model.addAttribute("activePage", "nutrition");
@@ -112,5 +149,6 @@ public class WebNutritionController {
         model.addAttribute("nutritionSummary", nutritionService.getDailySummary(username, selectedDate));
         model.addAttribute("nutritionHistory", nutritionService.getNutritionHistory(username, historyDate));
         model.addAttribute("foodRecommendations", nutritionService.getFoodRecommendations(username, selectedDate));
+        model.addAttribute("todayTasks", todayTasks);
     }
 }

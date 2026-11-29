@@ -11,10 +11,12 @@ import com.flexfit.backend.exception.DuplicateResourceException;
 import com.flexfit.backend.exception.InvalidRequestException;
 import com.flexfit.backend.exception.ResourceNotFoundException;
 import com.flexfit.backend.repository.ChallengeRepository;
+import com.flexfit.backend.repository.DailyTaskCompletionRepository;
 import com.flexfit.backend.repository.NutritionLogRepository;
 import com.flexfit.backend.repository.UserChallengeRepository;
 import com.flexfit.backend.repository.UserRepository;
 import com.flexfit.backend.repository.WorkoutLogRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,17 +37,29 @@ public class ChallengeService {
     private final UserChallengeRepository userChallengeRepository;
     private final WorkoutLogRepository workoutLogRepository;
     private final NutritionLogRepository nutritionLogRepository;
+    private final DailyTaskCompletionRepository dailyTaskCompletionRepository;
 
     public ChallengeService(UserRepository userRepository,
                             ChallengeRepository challengeRepository,
                             UserChallengeRepository userChallengeRepository,
                             WorkoutLogRepository workoutLogRepository,
                             NutritionLogRepository nutritionLogRepository) {
+        this(userRepository, challengeRepository, userChallengeRepository, workoutLogRepository, nutritionLogRepository, null);
+    }
+
+    @Autowired
+    public ChallengeService(UserRepository userRepository,
+                            ChallengeRepository challengeRepository,
+                            UserChallengeRepository userChallengeRepository,
+                            WorkoutLogRepository workoutLogRepository,
+                            NutritionLogRepository nutritionLogRepository,
+                            DailyTaskCompletionRepository dailyTaskCompletionRepository) {
         this.userRepository = userRepository;
         this.challengeRepository = challengeRepository;
         this.userChallengeRepository = userChallengeRepository;
         this.workoutLogRepository = workoutLogRepository;
         this.nutritionLogRepository = nutritionLogRepository;
+        this.dailyTaskCompletionRepository = dailyTaskCompletionRepository;
     }
 
     @Transactional
@@ -74,10 +88,15 @@ public class ChallengeService {
             }
         }
 
-        long totalPoints = userChallengeRepository.sumCompletedPointsByUserId(user.getId());
+        long challengePoints = userChallengeRepository.sumCompletedPointsByUserId(user.getId());
+        long taskPoints = dailyTaskCompletionRepository != null
+                ? dailyTaskCompletionRepository.sumPointsByUserId(user.getId())
+                : 0;
 
         ChallengesOverviewDto overview = new ChallengesOverviewDto();
-        overview.setTotalPoints(totalPoints);
+        overview.setChallengePoints(challengePoints);
+        overview.setTaskPoints(taskPoints);
+        overview.setTotalPoints(challengePoints + taskPoints);
         overview.setActiveCount(activeCount);
         overview.setCompletedCount(completedCount);
         overview.setAvailableCount(availableCount);

@@ -1,10 +1,13 @@
 package com.flexfit.backend.controller;
 
+import com.flexfit.backend.dto.request.MealCompletionRequest;
 import com.flexfit.backend.dto.request.NutritionLogRequest;
 import com.flexfit.backend.dto.response.ApiResponse;
 import com.flexfit.backend.dto.response.FoodRecommendationDto;
 import com.flexfit.backend.dto.response.NutritionLogDto;
 import com.flexfit.backend.dto.response.NutritionSummaryDto;
+import com.flexfit.backend.dto.response.TaskCompletionResultDto;
+import com.flexfit.backend.service.DailyTaskService;
 import com.flexfit.backend.service.NutritionService;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -22,9 +25,20 @@ import java.util.List;
 public class NutritionController {
 
     private final NutritionService nutritionService;
+    private final DailyTaskService dailyTaskService;
 
-    public NutritionController(NutritionService nutritionService) {
+    public NutritionController(NutritionService nutritionService, DailyTaskService dailyTaskService) {
         this.nutritionService = nutritionService;
+        this.dailyTaskService = dailyTaskService;
+    }
+
+    @PostMapping("/complete-recommended")
+    public ResponseEntity<ApiResponse<TaskCompletionResultDto>> completeRecommended(
+            @AuthenticationPrincipal UserDetails userDetails,
+            @Valid @RequestBody MealCompletionRequest request) {
+        TaskCompletionResultDto result = dailyTaskService.completeRecommendedMeal(
+                userDetails.getUsername(), request);
+        return ResponseEntity.ok(ApiResponse.success(result.getMessage(), result));
     }
 
     @GetMapping("/summary")
