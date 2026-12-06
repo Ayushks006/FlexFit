@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title th:text="${pageTitle != null ? pageTitle + ' — FlexFit' : 'Active Workout — FlexFit'}">Active Workout — FlexFit</title>
+    <meta name="_csrf" th:if="${_csrf != null}" th:content="${_csrf.token}">
+    <meta name="_csrf_header" th:if="${_csrf != null}" th:content="${_csrf.headerName}">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200" rel="stylesheet">
+    <link rel="stylesheet" th:href="@{/css/flexfit.css}">
+    <script th:src="@{/js/active-workout.js}" defer></script>
+</head>
+<body class="active-workout-page">
+
+<div class="aw-shell">
+    <!-- Focused Task Flow Header (Stitch-aligned) -->
+    <header class="aw-header">
+        <a th:href="@{/workouts}" id="awBackLink" aria-label="Back to workouts" class="aw-icon-btn">
+            <span class="material-symbols-outlined" aria-hidden="true">arrow_back</span>
+        </a>
+
+        <div class="aw-header-title">
+            <p class="aw-header-eyebrow" id="awHeaderStep">Ready to start</p>
+            <p class="aw-header-name" th:text="${activePlan != null ? activePlan.name : 'Daily Training Circuit'}">Upper Body Hypertrophy</p>
+        </div>
+
+        <span th:if="${!workoutCompletedToday}" class="aw-points-pill"
+              th:text="${'+' + todayWorkoutPoints + ' pts'}">+20 pts</span>
+        <span th:if="${workoutCompletedToday}" class="aw-points-pill is-completed">Completed Today</span>
+    </header>
+
+    <!-- Accessible Status Announcer -->
+    <div id="awLiveStatus" class="visually-hidden" aria-live="polite" aria-atomic="true"></div>
+
+    <!-- Duplicate / Daily Task Notice -->
+    <div th:if="${workoutCompletedToday}" class="aw-notice aw-notice-warning" role="status">
+        Today's daily workout task is already completed (+20 pts awarded). You can still run this guided session, and duplicate points will be prevented automatically.
+    </div>
+
+    <main class="aw-grid">
+        <!-- LEFT COLUMN: Active Focus, Timer, Rest Timer & Verification Stage -->
+        <div style="display:flex; flex-direction:column; gap:16px;">
+
+            <!-- Prominent Timer & Exercise Focus Card -->
+            <section class="aw-card aw-focus-card" aria-labelledby="awCurrentExerciseTitle">
+                <span id="awSessionBadge" class="aw-status-badge">
+                    <span class="aw-status-dot" aria-hidden="true"></span>
+                    <span id="awSessionBadgeText">Self-reported · Ready</span>
+                </span>
+
+                <p id="awWorkoutTimer" class="aw-timer" aria-label="Live workout duration">00:00</p>
+
+                <h1 id="awCurrentExerciseTitle" class="aw-exercise-title">
+                    <span th:text="${activePlan != null && !#lists.isEmpty(activePlan.exercises) ? activePlan.exercises[0].name : 'Bodyweight Squat'}">Bodyweight Squat</span>
+                </h1>
+                <p id="awCurrentExerciseTarget" class="aw-exercise-target">
+                    <span th:text="${activePlan != null && !#lists.isEmpty(activePlan.exercises) ? activePlan.exercises[0].setsReps : '3 x 12 reps'}">3 x 12 reps</span>
+                </p>
+
+                <p id="awCurrentExerciseNotes" class="aw-exercise-notes">
+                    <span th:text="${activePlan != null && !#lists.isEmpty(activePlan.exercises) ? activePlan.exercises[0].notes : 'Follow controlled tempo and full range of motion.'}">Instructions</span>
+                </p>
+
+                <!-- Live Telemetry Strip -->
+                <div class="aw-telemetry-strip">
+                    <div class="aw-telemetry-box">
+                        <p id="awCurrentRepsDisplay" class="aw-telemetry-val">0 / 12</p>
+                        <p class="aw-telemetry-lbl">Reps</p>
+                    </div>
+                    <div class="aw-telemetry-box">
+                        <p id="awCurrentSetDisplay" class="aw-telemetry-val">1 / 3</p>
+                        <p class="aw-telemetry-lbl">Set</p>
+                    </div>
+                    <div class="aw-telemetry-box">
+                        <p id="awExercisesDoneDisplay" class="aw-telemetry-val" style="color:var(--dark-primary);">0 / 4</p>
+                        <p class="aw-telemetry-lbl">Exercises</p>
+                    </div>
+                </div>
+
+                <!-- Session Progress Bar -->
+                <div class="aw-progress-wrap">
+                    <div class="aw-progress-row">
+                        <span>Session progress</span>
+                        <span id="awProgressPercent" class="font-metric">0%</span>
+                    </div>
+                    <div class="aw-progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="awProgressBar">
+                        <div id="awProgressFill" class="aw-progress-fill" style="width:0%;"></div>
+                    </div>
+                </div>
+
+                <!-- Primary Controls: Start / Pause / Resume / Finish -->
+                <div class="aw-controls-row">
+                    <button type="button" id="awStartPauseBtn" class="aw-btn aw-btn-secondary">
+                        <span class="material-symbols-outlined" aria-hidden="true">play_arrow</span>
+                        <span id="awStartPauseLabel">Start Workout</span>
+                    </button>
+                    <button type="button" id="awCompleteSetBtn" class="aw-btn aw-btn-primary">
+                        <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+                        <span id="awCompleteSetLabel">Complete Set</span>
+                    </button>
+                </div>
+
+                <div class="aw-controls-row">
+                    <button type="button" id="awAddManualRepBtn" class="aw-btn aw-btn-secondary">
+                        <span class="material-symbols-outlined" aria-hidden="true">add</span>
+                        <span>+1 Rep (Manual)</span>
+                    </button>
+                    <button type="button" id="awFinishWorkoutBtn" class="aw-btn aw-btn-success">
+                        <span class="material-symbols-outlined" aria-hidden="true">flag</span>
+                        <span>Finish Workout</span>
+                    </button>
+                </div>
+            </section>
+
+            <!-- Rest Timer Banner (Hidden until rest starts) -->
+            <section id="awRestBanner" class="aw-rest-banner" hidden aria-live="polite">
+                <div class="aw-rest-top">
+                    <div>
+                        <p class="aw-header-eyebrow" style="margin-bottom:2px;">Rest Timer</p>
+                        <p id="awRestNextLabel" style="margin:0; font-size:14px; font-weight:600;">Next: Push-ups</p>
+                    </div>
+                    <span id="awRestCountdown" class="aw-rest-countdown">00:45</span>
+                </div>
+                <div class="aw-controls-row">
+                    <button type="button" id="awRestAddBtn" class="aw-btn aw-btn-secondary">
+                        <span class="material-symbols-outlined" aria-hidden="true">more_time</span>
+                        <span>+15s Rest</span>
+                    </button>
+                    <button type="button" id="awRestSkipBtn" class="aw-btn aw-btn-primary">
+                        <span class="material-symbols-outlined" aria-hidden="true">skip_next</span>
+                        <span>Skip Rest</span>
+                    </button>
+                </div>
+            </section>
+
+            <!-- PHASE B: Verification Mode Selector & Live Panel -->
+            <section class="aw-card" aria-labelledby="awVerificationHeading">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                    <h2 id="awVerificationHeading" style="font-family:var(--font-display); font-size:18px; margin:0;">
+                        Verification Mode
+                    </h2>
+                    <span id="awActiveMethodLabel" class="aw-verify-chip">Self-reported</span>
+                </div>
+
+                <div class="aw-mode-tabs" role="group" aria-label="Select verification mode">
+                    <button type="button" class="aw-mode-tab" data-mode="Self-reported" aria-pressed="true">
+                        <span class="material-symbols-outlined" aria-hidden="true">edit_note</span>
+                        <span>Self-reported</span>
+                    </button>
+                    <button type="button" class="aw-mode-tab" data-mode="Device-assisted" aria-pressed="false">
+                        <span class="material-symbols-outlined" aria-hidden="true">sensors</span>
+                        <span>Device-assisted</span>
+                    </button>
+                    <button type="button" class="aw-mode-tab" data-mode="AI-verified" aria-pressed="false">
+                        <span class="material-symbols-outlined" aria-hidden="true">videocam</span>
+                        <span>AI Camera</span>
+                    </button>
+                </div>
+
+                <!-- 1. Self-reported Panel -->
+                <div id="awPanelSelf" class="aw-notice">
+                    <strong>Self-reported mode:</strong> Available on every device with no camera or sensor permissions. Use <strong>+1 Rep (Manual)</strong> or <strong>Complete Set</strong> to log your progress honestly.
+                </div>
+
+                <!-- 2. Device-assisted Panel -->
+                <div id="awPanelDevice" hidden style="display:flex; flex-direction:column; gap:12px;">
+                    <div class="aw-notice aw-notice-warning">
+                        <strong>Device-assisted limitations:</strong> Uses your device's accelerometer/motion sensors to detect movement peaks. Works best on mobile devices carried or strapped during exercise; desktop/laptop browsers usually lack motion sensors and cannot verify joint angles or form.
+                    </div>
+                    <div id="awSensorStatusBox" class="aw-notice">
+                        Sensor status: <strong>Idle</strong>. Click below to check compatibility and start motion tracking.
+                    </div>
+                    <div class="aw-controls-row">
+                        <button type="button" id="awStartSensorBtn" class="aw-btn aw-btn-accent">
+                            <span class="material-symbols-outlined" aria-hidden="true">sensors</span>
+                            <span>Enable Motion Sensor</span>
+                        </button>
+                        <button type="button" id="awStopSensorBtn" class="aw-btn aw-btn-secondary" hidden>
+                            <span class="material-symbols-outlined" aria-hidden="true">sensors_off</span>
+                            <span>Stop Sensor</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3. AI Pose Verification Panel (Stitch Camera Verification Design) -->
+                <div id="awPanelAi" hidden style="display:flex; flex-direction:column; gap:12px;">
+                    <div class="aw-notice">
+                        <strong>Local Privacy Guarantee:</strong> Camera permission is requested only when you click <strong>Start AI Camera</strong>. Video frames are processed 100% locally in your browser via MediaPipe Pose — no video is uploaded or stored. Tracks stop automatically when you pause, finish, or leave this screen.
+                    </div>
+
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                        <label for="awAiExerciseSelect" style="font-size:13px; font-weight:600; color:var(--dark-muted);">
+                            AI Pose Rule:
+                        </label>
+                        <select id="awAiExerciseSelect" style="background:var(--dark-surface-container-low); color:var(--dark-on-surface); border:1px solid var(--dark-outline-variant); border-radius:var(--radius-sm); padding:8px 12px; font-size:13px;">
+                            <option value="squat">Squats (Knee &amp; Hip Angle)</option>
+                            <option value="pushup">Push-ups (Elbow &amp; Plank Angle)</option>
+                        </select>
+                    </div>
+
+                    <div id="awAiNoticeBox" class="aw-notice" hidden></div>
+
+                    <!-- Camera Preview Stage -->
+                    <div class="aw-camera-stage">
+                        <video id="awCameraVideo" class="aw-camera-video" playsinline muted hidden></video>
+                        <canvas id="awCameraCanvas" class="aw-camera-canvas" hidden></canvas>
+                        <div class="aw-camera-frame-guide" aria-hidden="true"></div>
+
+                        <div id="awCameraPlaceholder" class="aw-camera-placeholder">
+                            <span class="material-symbols-outlined" style="font-size:40px; color:var(--dark-primary);" aria-hidden="true">videocam</span>
+                            <p style="margin:0; font-size:14px; font-weight:600;">AI Camera is Off</p>
+                            <p style="margin:0; font-size:13px;">Supports Squats &amp; Push-ups locally in your browser.</p>
+                        </div>
+
+                        <!-- Live Rep Counter Overlay Pill (Stitch-aligned) -->
+                        <div class="aw-camera-overlay-pill">
+                            <div>
+                                <p style="margin:0; font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:0.05em; color:var(--secondary);">AI Live Reps</p>
+                                <p id="awAiRepOverlay" style="margin:2px 0 0; font-family:var(--font-metric); font-size:22px; font-weight:700; color:var(--primary); font-variant-numeric:tabular-nums;">0 / 12</p>
+                            </div>
+                            <div style="text-align:right;">
+                                <p style="margin:0; font-size:11px; font-weight:600; color:var(--secondary);">Form Feedback</p>
+                                <p id="awAiFormFeedback" style="margin:2px 0 0; font-size:13px; font-weight:600; color:var(--success);">Ready</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="aw-controls-row">
+                        <button type="button" id="awStartCameraBtn" class="aw-btn aw-btn-primary">
+                            <span class="material-symbols-outlined" aria-hidden="true">videocam</span>
+                            <span>Start AI Camera</span>
+                        </button>
+                        <button type="button" id="awStopCameraBtn" class="aw-btn aw-btn-secondary" hidden>
+                            <span class="material-symbols-outlined" aria-hidden="true">videocam_off</span>
+                            <span>Stop Camera</span>
+                        </button>
+                        <button type="button" id="awFallbackManualBtn" class="aw-btn aw-btn-secondary">
+                            <span class="material-symbols-outlined" aria-hidden="true">edit_note</span>
+                            <span>Use Self-reported</span>
+                        </button>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- RIGHT COLUMN: Workout Overview & Exercise Queue -->
+        <aside class="aw-card" aria-labelledby="awOverviewHeading">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+                <div>
+                    <h2 id="awOverviewHeading" style="font-family:var(--font-display); font-size:18px; margin:0;">
+                        Workout Overview
+                    </h2>
+                    <p style="margin:4px 0 0; font-size:13px; color:var(--dark-muted);"
+                       th:text="${activePlan != null ? activePlan.category + ' · ' + activePlan.difficulty + ' · ~' + activePlan.estimatedDurationMin + ' min' : 'Full Body · ~30 min'}">
+                        Strength · Beginner · ~45 min
+                    </p>
+                </div>
+                <span class="aw-verify-chip" th:if="${activePlan != null}"
+                      th:text="${'~' + activePlan.approximateCalories + ' kcal'}">~250 kcal</span>
+            </div>
+
+            <!-- Plan Switcher -->
+            <div th:if="${recommendations != null && #lists.size(recommendations) > 1}" style="display:flex; flex-direction:column; gap:6px;">
+                <label for="awPlanSelect" style="font-size:12px; font-weight:600; color:var(--dark-muted);">Switch Recommended Plan</label>
+                <select id="awPlanSelect" style="background:var(--dark-surface-container-low); color:var(--dark-on-surface); border:1px solid var(--dark-outline-variant); border-radius:var(--radius-sm); padding:10px 12px; font-size:13px;">
+                    <option th:each="rec, iter : ${recommendations}"
+                            th:value="${iter.index}"
+                            th:selected="${iter.index == planIndex}"
+                            th:text="${rec.name + ' (' + rec.estimatedDurationMin + ' min)'}">Plan</option>
+                </select>
+            </div>
+
+            <p th:if="${activePlan != null && activePlan.safetyNote != null}"
+               style="margin:0; font-size:12px; color:#FDE68A; background:rgba(180,83,9,0.14); border:1px solid rgba(180,83,9,0.45); border-radius:var(--radius-sm); padding:10px 12px;"
+               th:text="${activePlan.safetyNote}">Safety note</p>
+
+            <!-- Exercise List -->
+            <ul id="awExerciseQueue" class="aw-queue-list"></ul>
+        </aside>
+    </main>
+</div>
+
+<!-- Native <dialog> for Workout Completion Summary -->
+<dialog id="awSummaryDialog" class="aw-dialog" aria-labelledby="awSummaryTitle">
+    <h2 id="awSummaryTitle" style="font-family:var(--font-display); font-size:22px; margin:0 0 8px;">
+        Workout Summary
+    </h2>
+    <p id="awSummarySubtitle" style="margin:0 0 16px; font-size:14px; color:var(--dark-muted);">
+        Review your session before saving to your FlexFit history.
+    </p>
+
+    <div class="aw-telemetry-strip" style="margin-bottom:16px;">
+        <div class="aw-telemetry-box">
+            <p id="awSumDuration" class="aw-telemetry-val">01:00</p>
+            <p class="aw-telemetry-lbl">Duration</p>
+        </div>
+        <div class="aw-telemetry-box">
+            <p id="awSumExercises" class="aw-telemetry-val">0 / 4</p>
+            <p class="aw-telemetry-lbl">Exercises</p>
+        </div>
+        <div class="aw-telemetry-box">
+            <p id="awSumMethod" class="aw-telemetry-val" style="font-size:13px;">Self-reported</p>
+            <p class="aw-telemetry-lbl">Verification</p>
+        </div>
+    </div>
+
+    <div id="awSumBreakdown" class="aw-notice" style="margin-bottom:16px;"></div>
+    <div id="awSumServerNotice" class="aw-notice" hidden style="margin-bottom:16px;"></div>
+
+    <form id="awCompleteForm" th:action="@{/workouts/active/complete}" method="post" style="display:flex; flex-direction:column; gap:10px;">
+        <input type="hidden" name="title" id="awFormTitle" th:value="${activePlan != null ? activePlan.name : 'Daily Training Circuit'}">
+        <input type="hidden" name="workoutType" id="awFormType" th:value="${activePlan != null ? activePlan.category : 'Full Body'}">
+        <input type="hidden" name="durationMin" id="awFormDurationMin" value="1">
+        <input type="hidden" name="caloriesBurned" id="awFormCalories" th:value="${activePlan != null ? activePlan.approximateCalories : 150}">
+        <input type="hidden" name="verificationMethod" id="awFormVerificationMethod" value="Self-reported">
+        <input type="hidden" name="verificationSummary" id="awFormVerificationSummary" value="">
+
+        <button type="submit" id="awSaveWorkoutBtn" class="aw-btn aw-btn-primary">
+            <span class="material-symbols-outlined" aria-hidden="true">verified</span>
+            <span th:text="${workoutCompletedToday ? 'Save Session (Daily Points Already Awarded)' : 'Save &amp; Claim +' + todayWorkoutPoints + ' pts'}">Save Workout</span>
+        </button>
+        <button type="button" id="awCancelSummaryBtn" class="aw-btn aw-btn-secondary">
+            <span>Resume Workout</span>
+        </button>
+    </form>
+</dialog>
+
+<!-- Plan Data Payload (Server-rendered, no client-supplied points) -->
+<script th:inline="javascript">
+    window.FLEXFIT_ACTIVE_WORKOUT = {
+        planName: /*[[${activePlan != null ? activePlan.name : 'Daily Training Circuit'}]]*/ 'Daily Training Circuit',
+        category: /*[[${activePlan != null ? activePlan.category : 'Full Body'}]]*/ 'Full Body',
+        estimatedDurationMin: /*[[${activePlan != null ? activePlan.estimatedDurationMin : 30}]]*/ 30,
+        approximateCalories: /*[[${activePlan != null ? activePlan.approximateCalories : 180}]]*/ 180,
+        workoutCompletedToday: /*[[${workoutCompletedToday}]]*/ false,
+        exercises: /*[[${activePlan != null ? activePlan.exercises : {}}]]*/ []
+    };
+</script>
+</body>
+</html>

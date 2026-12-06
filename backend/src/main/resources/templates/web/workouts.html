@@ -7,7 +7,7 @@
 
         <div th:if="${successMessage}" class="alert alert-success" role="status">
             <span th:text="${successMessage}">Workout logged.</span>
-            <span th:if="${pointsAwarded}" style="margin-left: 8px; font-weight: 700; color: #FF7043;">
+            <span th:if="${pointsAwarded}" class="points-awarded-inline font-metric">
                 (+<span th:text="${pointsAwarded}">20</span> Points Earned!)
             </span>
         </div>
@@ -19,25 +19,25 @@
         <section class="metrics-grid">
             <article class="card metric-card">
                 <div class="metric-label">Workouts This Week</div>
-                <div class="metric-value" th:text="${workoutSummary.weeklyWorkouts}">0</div>
+                <div class="metric-value font-metric" th:text="${workoutSummary.weeklyWorkouts}">0</div>
                 <div class="metric-sub" th:text="${#numbers.formatDecimal(workoutSummary.weeklyFrequencyPerWeek, 1, 1) + ' sessions / week'}">0.0 sessions / week</div>
             </article>
 
             <article class="card metric-card">
                 <div class="metric-label">Weekly Duration</div>
-                <div class="metric-value" th:text="${workoutSummary.weeklyDurationMin + ' min'}">0 min</div>
+                <div class="metric-value font-metric" th:text="${workoutSummary.weeklyDurationMin + ' min'}">0 min</div>
                 <div class="metric-sub" th:text="${'All-time: ' + workoutSummary.totalDurationMin + ' min'}">All-time: 0 min</div>
             </article>
 
             <article class="card metric-card">
                 <div class="metric-label">Approx. Weekly Burn</div>
-                <div class="metric-value accent-primary" th:text="${workoutSummary.weeklyCaloriesBurned + ' kcal'}">0 kcal</div>
+                <div class="metric-value font-metric accent-primary" th:text="${workoutSummary.weeklyCaloriesBurned + ' kcal'}">0 kcal</div>
                 <div class="metric-sub">Estimated from session duration &amp; type</div>
             </article>
 
             <article class="card metric-card">
                 <div class="metric-label">Total Logged Sessions</div>
-                <div class="metric-value" th:text="${workoutSummary.totalWorkouts}">0</div>
+                <div class="metric-value font-metric" th:text="${workoutSummary.totalWorkouts}">0</div>
                 <div class="metric-sub" th:text="${'All-time approx: ' + workoutSummary.totalCaloriesBurned + ' kcal'}">All-time approx: 0 kcal</div>
             </article>
         </section>
@@ -49,7 +49,10 @@
                     <h3>7-Day Activity Summary</h3>
                     <p class="text-muted text-sm">Daily workout minutes over the past 7 days</p>
                 </div>
-                <a href="#logWorkoutSection" class="btn btn-primary btn-sm">Log a Workout</a>
+                <a href="#logWorkoutSection" class="btn btn-primary btn-sm">
+                    <span class="material-symbols-outlined btn-icon" aria-hidden="true">add</span>
+                    <span>Log a Workout</span>
+                </a>
             </div>
             <div class="weekly-chart-frame">
                 <div class="weekly-bars">
@@ -77,20 +80,30 @@
                         Tailored using your goal, experience, equipment, location, and injury notes.
                     </p>
                 </div>
+                <div class="workout-header-actions">
+                    <button type="button" id="openGeneratorModalBtn" class="btn btn-primary btn-sm">
+                        <span class="material-symbols-outlined btn-icon" aria-hidden="true">auto_awesome</span>
+                        <span>Generate Plans &amp; Challenges</span>
+                    </button>
+                    <a th:href="@{/workouts/active}" class="btn btn-secondary btn-sm">
+                        <span class="material-symbols-outlined btn-icon" aria-hidden="true">play_circle</span>
+                        <span>Launch Active Workout</span>
+                    </a>
+                </div>
             </div>
 
             <div class="recommendation-grid">
-                <article class="card rec-card" th:each="rec : ${recommendations}">
+                <article class="card rec-card" th:each="rec, recStat : ${recommendations}">
                     <div class="rec-header">
-                        <span class="status-pill" th:text="${rec.category}">Strength</span>
-                        <span class="rec-meta" th:text="${rec.difficulty + ' • ' + rec.estimatedDurationMin + ' min'}">Beginner • 45 min</span>
+                        <span class="status-pill status-pill-primary" th:text="${rec.category}">Strength</span>
+                        <span class="rec-meta font-metric" th:text="${rec.difficulty + ' • ' + rec.estimatedDurationMin + ' min'}">Beginner • 45 min</span>
                     </div>
 
                     <h3 th:text="${rec.name}">Workout Name</h3>
                     <p class="text-muted text-sm" th:text="${rec.description}">Description</p>
 
                     <div class="rec-calorie-note">
-                        Approx. <strong th:text="${rec.approximateCalories + ' kcal'}">250 kcal</strong> estimated burn
+                        Approx. <strong class="font-metric" th:text="${rec.approximateCalories + ' kcal'}">250 kcal</strong> estimated burn
                     </div>
 
                     <div class="exercise-list">
@@ -99,7 +112,7 @@
                                 <strong th:text="${ex.name}">Exercise</strong>
                                 <span class="text-muted text-sm" th:text="${ex.notes}">Notes</span>
                             </div>
-                            <div class="exercise-meta">
+                            <div class="exercise-meta font-metric">
                                 <span th:text="${ex.setsReps}">3 x 10</span>
                                 <span class="text-muted text-sm" th:text="'Rest: ' + ${ex.restPeriod}">Rest: 60s</span>
                             </div>
@@ -108,9 +121,15 @@
 
                     <p class="rec-safety-note" th:text="${rec.safetyNote}">Safety note</p>
 
-                    <div th:if="${workoutCompletedToday}" class="task-completed-banner" style="display:flex; align-items:center; justify-content:center; gap:8px; padding:12px; background: rgba(0,230,118,0.12); border:1px solid #00E676; border-radius:8px; color:#00E676; font-weight:700;">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                        <span>Completed (+20 pts awarded today)</span>
+                    <div th:if="${workoutCompletedToday}" style="display:flex; flex-direction:column; gap:8px;">
+                        <div class="task-done-pill task-done-pill-lg">
+                            <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+                            <span>Completed (+20 pts awarded today)</span>
+                        </div>
+                        <a th:href="@{/workouts/active(plan=${recStat.index})}" class="btn btn-secondary btn-block">
+                            <span class="material-symbols-outlined btn-icon" aria-hidden="true">play_arrow</span>
+                            <span>Open Active Workout</span>
+                        </a>
                     </div>
 
                     <form th:if="${!workoutCompletedToday}" th:action="@{/workouts/complete-recommended}" method="post" class="rec-log-form">
@@ -118,10 +137,16 @@
                         <input type="hidden" name="workoutType" th:value="${rec.category}">
                         <input type="hidden" name="durationMin" th:value="${rec.estimatedDurationMin}">
                         <input type="hidden" name="caloriesBurned" th:value="${rec.approximateCalories}">
-                        <button type="submit" class="btn btn-primary btn-block" style="font-weight:700; letter-spacing:0.5px;">
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="margin-right:6px;"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                            Complete Workout (+20 pts)
-                        </button>
+                        <div class="rec-action-row">
+                            <button type="submit" class="btn btn-primary btn-block">
+                                <span class="material-symbols-outlined btn-icon" aria-hidden="true">check_circle</span>
+                                <span>Complete Workout (+20 pts)</span>
+                            </button>
+                            <a th:href="@{/workouts/active(plan=${recStat.index})}" class="btn btn-secondary btn-block">
+                                <span class="material-symbols-outlined btn-icon" aria-hidden="true">play_arrow</span>
+                                <span>Active Workout</span>
+                            </a>
+                        </div>
                     </form>
                 </article>
             </div>
@@ -203,14 +228,15 @@
                                 <strong th:text="${item.title}">Session</strong>
                                 <span class="status-pill" th:text="${item.workoutType}">Strength</span>
                             </div>
-                            <div class="text-muted text-sm"
+                            <div class="text-muted text-sm font-metric"
                                  th:text="${item.durationMin + ' min • ~' + item.caloriesBurned + ' kcal • ' + #temporals.format(item.completedAt, 'MMM dd, yyyy HH:mm')}">
                                 45 min
                             </div>
                             <p class="history-notes text-sm" th:if="${item.notes != null && !item.notes.isBlank()}"
                                th:text="${item.notes}"></p>
                         </div>
-                        <form th:action="@{/workouts/{id}/delete(id=${item.id})}" method="post">
+                        <form th:action="@{/workouts/{id}/delete(id=${item.id})}" method="post"
+                              onsubmit="return confirm('Remove this workout log?');">
                             <button type="submit" class="btn btn-ghost btn-sm" aria-label="Delete workout">Remove</button>
                         </form>
                     </div>
@@ -220,5 +246,48 @@
 
     </div>
 </div>
+
+<!-- Workout & Challenge Generator Modal -->
+<dialog id="workoutGeneratorDialog" class="ff-dialog ff-generator-dialog" aria-labelledby="generatorDialogTitle">
+    <div class="ff-dialog-header">
+        <div>
+            <h3 id="generatorDialogTitle" class="ff-dialog-title">Workout &amp; Challenge Generator</h3>
+            <p id="generatorSummary" class="text-muted text-sm" style="margin:4px 0 0;">
+                Tailored to your profile, equipment, limitations, and recent workouts.
+            </p>
+        </div>
+        <button type="button" id="closeGeneratorModalBtn" class="icon-btn" aria-label="Close generator">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+    </div>
+
+    <div class="gen-tabs" role="tablist" aria-label="Generator sections">
+        <button type="button" role="tab" id="genTabBtnWorkouts" class="gen-tab is-active"
+                aria-selected="true" aria-controls="genPanelWorkouts">
+            Workout Plans
+        </button>
+        <button type="button" role="tab" id="genTabBtnChallenges" class="gen-tab"
+                aria-selected="false" aria-controls="genPanelChallenges">
+            Challenges
+        </button>
+    </div>
+
+    <div id="generatorAlert" class="alert alert-danger" role="alert" hidden></div>
+
+    <div id="generatorLoading" class="gen-loading" role="status" aria-live="polite" hidden>
+        <span class="material-symbols-outlined coach-spin" aria-hidden="true">progress_activity</span>
+        <span>Building personalized workouts and challenge suggestions...</span>
+    </div>
+
+    <div id="genPanelWorkouts" role="tabpanel" aria-labelledby="genTabBtnWorkouts" class="gen-panel">
+        <div id="genWorkoutsList" class="gen-cards-list"></div>
+    </div>
+
+    <div id="genPanelChallenges" role="tabpanel" aria-labelledby="genTabBtnChallenges" class="gen-panel" hidden>
+        <div id="genChallengesList" class="gen-cards-list"></div>
+    </div>
+</dialog>
+
+<script th:src="@{/js/workout-generator.js}" defer></script>
 </body>
 </html>

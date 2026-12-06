@@ -28,6 +28,12 @@ public class WorkoutLogRequest {
     @Size(max = 1000, message = "Notes must not exceed 1000 characters")
     private String notes;
 
+    @Size(max = 40, message = "Verification method must not exceed 40 characters")
+    private String verificationMethod;
+
+    @Size(max = 300, message = "Verification summary must not exceed 300 characters")
+    private String verificationSummary;
+
     public WorkoutLogRequest() {
     }
 
@@ -69,5 +75,21 @@ public class WorkoutLogRequest {
 
     public void setNotes(String notes) {
         this.notes = notes;
+    }
+
+    public String getVerificationMethod() {
+        return verificationMethod;
+    }
+
+    public void setVerificationMethod(String verificationMethod) {
+        this.verificationMethod = verificationMethod;
+    }
+
+    public String getVerificationSummary() {
+        return verificationSummary;
+    }
+
+    public void setVerificationSummary(String verificationSummary) {
+        this.verificationSummary = verificationSummary;
     }
 }

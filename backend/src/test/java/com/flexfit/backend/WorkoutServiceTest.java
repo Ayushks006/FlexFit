@@ -147,8 +147,6 @@ class WorkoutServiceTest {
     void testWorkoutSummaryCalculation() {
         when(userRepository.findByUsername("workuser")).thenReturn(Optional.of(testUser));
         when(workoutLogRepository.findByUserIdOrderByCompletedAtDesc(10L)).thenReturn(List.of());
-        when(workoutLogRepository.findByUserIdAndCompletedAtBetweenOrderByCompletedAtDesc(eq(10L), any(), any()))
-                .thenReturn(List.of());
 
         WorkoutSummaryDto emptySummary = workoutService.getWorkoutSummary("workuser");
         assertEquals(0L, emptySummary.getTotalWorkouts());
@@ -164,8 +162,6 @@ class WorkoutServiceTest {
         w1.setCompletedAt(LocalDateTime.now());
 
         when(workoutLogRepository.findByUserIdOrderByCompletedAtDesc(10L)).thenReturn(List.of(w1));
-        when(workoutLogRepository.findByUserIdAndCompletedAtBetweenOrderByCompletedAtDesc(eq(10L), any(), any()))
-                .thenReturn(List.of(w1));
 
         WorkoutSummaryDto populated = workoutService.getWorkoutSummary("workuser");
         assertEquals(1L, populated.getTotalWorkouts());

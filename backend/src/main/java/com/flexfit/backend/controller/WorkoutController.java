@@ -4,11 +4,14 @@ import com.flexfit.backend.dto.request.WorkoutLogRequest;
 import com.flexfit.backend.dto.response.ApiResponse;
 import com.flexfit.backend.dto.response.RecommendedWorkoutDto;
 import com.flexfit.backend.dto.response.TaskCompletionResultDto;
+import com.flexfit.backend.dto.response.WorkoutChallengeGeneratorDto;
 import com.flexfit.backend.dto.response.WorkoutLogDto;
 import com.flexfit.backend.dto.response.WorkoutSummaryDto;
 import com.flexfit.backend.service.DailyTaskService;
+import com.flexfit.backend.service.WorkoutAndChallengeGeneratorService;
 import com.flexfit.backend.service.WorkoutService;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -24,23 +27,41 @@ public class WorkoutController {
 
     private final WorkoutService workoutService;
     private final DailyTaskService dailyTaskService;
+    private final WorkoutAndChallengeGeneratorService generatorService;
 
     public WorkoutController(WorkoutService workoutService, DailyTaskService dailyTaskService) {
+        this(workoutService, dailyTaskService, null);
+    }
+
+    @Autowired
+    public WorkoutController(WorkoutService workoutService,
+                             DailyTaskService dailyTaskService,
+                             WorkoutAndChallengeGeneratorService generatorService) {
         this.workoutService = workoutService;
         this.dailyTaskService = dailyTaskService;
+        this.generatorService = generatorService;
+    }
+
+    @GetMapping("/generator")
+    public ResponseEntity<ApiResponse<WorkoutChallengeGeneratorDto>> getWorkoutAndChallengeGenerator(
+            @AuthenticationPrincipal UserDetails userDetails) {
+        WorkoutChallengeGeneratorDto generated = generatorService.generateForUser(userDetails.getUsername());
+        return ResponseEntity.ok(ApiResponse.success("Workout and challenge suggestions generated", generated));
     }
 
     @PostMapping("/complete-recommended")
     public ResponseEntity<ApiResponse<TaskCompletionResultDto>> completeRecommended(
             @AuthenticationPrincipal UserDetails userDetails,
-            @RequestBody(required = false) WorkoutLogRequest request) {
+            @Valid @RequestBody(required = false) WorkoutLogRequest request) {
         String title = request != null ? request.getTitle() : null;
         String type = request != null ? request.getWorkoutType() : null;
         Integer duration = request != null ? request.getDurationMin() : null;
         Integer calories = request != null ? request.getCaloriesBurned() : null;
+        String verificationMethod = request != null ? request.getVerificationMethod() : null;
+        String verificationSummary = request != null ? request.getVerificationSummary() : null;
 
         TaskCompletionResultDto result = dailyTaskService.completeRecommendedWorkout(
-                userDetails.getUsername(), title, type, duration, calories);
+                userDetails.getUsername(), title, type, duration, calories, verificationMethod, verificationSummary);
         return ResponseEntity.ok(ApiResponse.success(result.getMessage(), result));
     }
 
@@ -54,11 +75,10 @@ public class WorkoutController {
     @GetMapping
     public ResponseEntity<ApiResponse<Map<String, Object>>> getWorkouts(
             @AuthenticationPrincipal UserDetails userDetails) {
-        List<WorkoutLogDto> history = workoutService.getWorkoutHistory(userDetails.getUsername());
-        WorkoutSummaryDto summary = workoutService.getWorkoutSummary(userDetails.getUsername());
+        WorkoutService.WorkoutOverview overview = workoutService.getWorkoutOverview(userDetails.getUsername());
         return ResponseEntity.ok(ApiResponse.success("Workout history retrieved", Map.of(
-                "summary", summary,
-                "history", history
+                "summary", overview.summary(),
+                "history", overview.history()
         )));
     }
 
