@@ -2,6 +2,7 @@ document.addEventListener("DOMContentLoaded", function () {
     initMobileSidebar();
     initPasswordToggles();
     initRegistrationWizard();
+    initMealReplacementDialog();
 });
 
 function initMobileSidebar() {
@@ -222,4 +223,129 @@ function initRegistrationWizard() {
     });
 
     renderStep();
+}
+
+
+function initMealReplacementDialog() {
+    var dialog = document.getElementById("replaceMealDialog");
+    if (!dialog) {
+        return;
+    }
+
+    var slotBadge = document.getElementById("replaceMealSlotBadge");
+    var listEl = document.getElementById("replaceAlternativesList");
+    var statusEl = document.getElementById("replaceMealStatus");
+    var mealTypeInput = document.getElementById("replaceFormMealType");
+    var dateInput = document.getElementById("replaceFormDate");
+    var confirmBtn = document.getElementById("replaceMealConfirmBtn");
+    var closeBtn = document.getElementById("replaceMealCloseBtn");
+    var cancelBtn = document.getElementById("replaceMealCancelBtn");
+    var triggers = document.querySelectorAll(".js-replace-meal-btn");
+
+    function closeDialog() {
+        if (typeof dialog.close === "function") {
+            dialog.close();
+        } else {
+            dialog.removeAttribute("open");
+        }
+    }
+
+    if (closeBtn) closeBtn.addEventListener("click", closeDialog);
+    if (cancelBtn) cancelBtn.addEventListener("click", closeDialog);
+
+    triggers.forEach(function (btn) {
+        btn.addEventListener("click", function () {
+            var mealType = btn.getAttribute("data-meal-type") || "Breakfast";
+            var date = btn.getAttribute("data-date") || "";
+
+            slotBadge.textContent = mealType;
+            mealTypeInput.value = mealType;
+            dateInput.value = date;
+            confirmBtn.disabled = true;
+            listEl.innerHTML = "";
+            statusEl.hidden = false;
+            statusEl.textContent = "Loading eligible alternatives...";
+
+            if (typeof dialog.showModal === "function") {
+                dialog.showModal();
+            } else {
+                dialog.setAttribute("open", "open");
+            }
+
+            var url = "/nutrition/alternatives?mealType=" + encodeURIComponent(mealType)
+                + (date ? "&date=" + encodeURIComponent(date) : "");
+
+            fetch(url, { credentials: "same-origin", headers: { "Accept": "application/json" } })
+                .then(function (resp) {
+                    if (!resp.ok) throw new Error("HTTP " + resp.status);
+                    return resp.json();
+                })
+                .then(function (json) {
+                    var items = (json && json.data) ? json.data : [];
+                    if (items.length === 0) {
+                        statusEl.hidden = false;
+                        statusEl.textContent = "No additional alternatives match your current allergy/diet filters. You can still log a custom meal below.";
+                        return;
+                    }
+                    statusEl.hidden = true;
+                    items.forEach(function (food, idx) {
+                        var label = document.createElement("label");
+                        label.className = "replace-alt-card";
+
+                        var radio = document.createElement("input");
+                        radio.type = "radio";
+                        radio.name = "mealName";
+                        radio.value = food.name;
+                        radio.required = true;
+                        if (idx === 0) {
+                            radio.checked = true;
+                            confirmBtn.disabled = false;
+                        }
+                        radio.addEventListener("change", function () {
+                            confirmBtn.disabled = false;
+                        });
+
+                        var body = document.createElement("div");
+                        body.className = "replace-alt-body";
+
+                        var titleRow = document.createElement("div");
+                        titleRow.className = "replace-alt-title-row";
+                        var strong = document.createElement("strong");
+                        strong.textContent = food.name;
+                        var pill = document.createElement("span");
+                        pill.className = "status-pill";
+                        pill.textContent = food.category;
+                        titleRow.appendChild(strong);
+                        titleRow.appendChild(pill);
+
+                        var serving = document.createElement("div");
+                        serving.className = "text-muted text-sm";
+                        serving.textContent = "Serving: " + food.servingSize;
+
+                        var macros = document.createElement("div");
+                        macros.className = "replace-alt-macros font-metric";
+                        macros.textContent = food.approxCalories + " kcal • P " + food.approxProteinG
+                            + "g • C " + food.approxCarbsG + "g • F " + food.approxFatsG + "g";
+
+                        var reason = document.createElement("div");
+                        reason.className = "text-muted text-sm";
+                        reason.style.marginTop = "4px";
+                        reason.textContent = food.reason || "";
+
+                        body.appendChild(titleRow);
+                        body.appendChild(serving);
+                        body.appendChild(macros);
+                        body.appendChild(reason);
+
+                        label.appendChild(radio);
+                        label.appendChild(body);
+                        listEl.appendChild(label);
+                    });
+                })
+                .catch(function () {
+                    statusEl.hidden = false;
+                    statusEl.textContent = "Unable to load meal alternatives right now. Please try again.";
+                });
+        });
+    });
 }

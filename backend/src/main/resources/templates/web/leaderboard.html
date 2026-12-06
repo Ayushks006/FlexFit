@@ -5,17 +5,17 @@
 <div th:replace="~{fragments/layout :: appShell(~{::#pageContent})}">
     <div id="pageContent" class="page-stack">
 
-        <!-- Current User Rank Banner + Filters -->
+        <!-- Current User Rank Banner + Scope Filters -->
         <section class="card hero-banner">
             <div>
                 <span class="eyebrow-badge" th:text="${'Ranking Scope: ' + leaderboard.filterLabel}">Ranking Scope: Global</span>
-                <h2 th:if="${leaderboard.currentUserEntry != null}"
+                <h2 th:if="${leaderboard.currentUserEntry != null}" class="font-metric"
                     th:text="${'Your Rank: #' + leaderboard.currentUserEntry.rank + ' • ' + leaderboard.currentUserEntry.totalPoints + ' pts'}">
                     Your Rank: #1
                 </h2>
                 <h2 th:if="${leaderboard.currentUserEntry == null}">Community Rankings</h2>
-                <p class="text-muted text-sm">
-                    Rankings are calculated from completed challenges, workouts logged, and verified points.
+                <p class="text-muted text-sm" style="margin-bottom:0;">
+                    Rankings are calculated from completed challenges, workouts logged, and verified daily task points.
                 </p>
             </div>
 
@@ -36,7 +36,10 @@
                     <h3>Athletes Leaderboard</h3>
                     <p class="text-muted text-sm" th:text="${'Showing ' + #lists.size(leaderboard.entries) + ' registered athlete(s)'}">Showing athletes</p>
                 </div>
-                <a th:href="@{/challenges}" class="btn btn-primary btn-sm">Earn Points in Challenges</a>
+                <a th:href="@{/challenges}" class="btn btn-primary btn-sm">
+                    <span class="material-symbols-outlined btn-icon" aria-hidden="true">emoji_events</span>
+                    <span>Earn Points in Challenges</span>
+                </a>
             </div>
 
             <div th:if="${#lists.isEmpty(leaderboard.entries)}" class="empty-panel-body">
@@ -64,21 +67,21 @@
                     <tbody>
                     <tr th:each="row : ${leaderboard.entries}" th:classappend="${row.currentUser} ? ' is-current-user'">
                         <td>
-                            <span class="rank-badge" th:text="${'#' + row.rank}">#1</span>
+                            <span class="rank-badge font-metric" th:text="${'#' + row.rank}">#1</span>
                         </td>
                         <td>
                             <div class="lb-user-cell">
                                 <strong th:text="${row.displayName}">Athlete</strong>
                                 <span class="text-muted text-sm" th:text="${'@' + row.username}">@athlete</span>
-                                <span th:if="${row.currentUser}" class="status-pill">You</span>
+                                <span th:if="${row.currentUser}" class="status-pill status-pill-primary">You</span>
                             </div>
                         </td>
                         <td class="text-muted text-sm"
                             th:text="${row.district != null && row.state != null ? row.district + ', ' + row.state : '--'}">--</td>
-                        <td th:text="${row.completedChallenges}">0</td>
-                        <td th:text="${row.completedWorkouts}">0</td>
+                        <td class="font-metric" th:text="${row.completedChallenges}">0</td>
+                        <td class="font-metric" th:text="${row.completedWorkouts}">0</td>
                         <td>
-                            <strong class="accent-primary" th:text="${row.totalPoints + ' pts'}">0 pts</strong>
+                            <strong class="font-metric accent-primary" th:text="${row.totalPoints + ' pts'}">0 pts</strong>
                         </td>
                     </tr>
                     </tbody>

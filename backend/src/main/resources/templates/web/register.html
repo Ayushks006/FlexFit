@@ -6,8 +6,10 @@
 <main class="wizard-container">
     <div class="auth-brand-top">
         <a th:href="@{/}" class="brand-logo">
-            <span class="brand-mark" aria-hidden="true">FF</span>
-            <span class="brand-text">Flex<span>Fit</span></span>
+            <span class="brand-mark" aria-hidden="true">
+                <span class="material-symbols-outlined">bolt</span>
+            </span>
+            <span class="brand-text">FlexFit</span>
         </a>
     </div>
 
@@ -15,10 +17,10 @@
              th:attr="data-initial-step=${initialStep != null ? initialStep : 1}">
         <div class="wizard-header">
             <div>
-                <span class="step-badge" id="stepIndicator">Step 1 of 6</span>
+                <span class="step-badge font-metric" id="stepIndicator">Step 1 of 6</span>
                 <h1 id="stepTitle">Account Information</h1>
             </div>
-            <a th:href="@{/login}" class="btn btn-ghost btn-sm">Sign In Instead</a>
+            <a th:href="@{/login}" class="btn btn-secondary btn-sm">Sign In Instead</a>
         </div>
 
         <div class="progress-track" aria-hidden="true">
@@ -129,7 +131,7 @@
                     <div class="form-group">
                         <label>Estimated BMI</label>
                         <div class="bmi-preview-box" id="bmiPreviewBox">
-                            <span class="bmi-preview-value" id="bmiPreviewValue">--</span>
+                            <span class="bmi-preview-value font-metric" id="bmiPreviewValue">--</span>
                             <span class="bmi-preview-hint" id="bmiPreviewHint">Enter height &amp; weight</span>
                         </div>
                     </div>

@@ -4,22 +4,29 @@
 <header th:fragment="topbar" class="topbar">
     <div class="topbar-left">
         <button type="button" class="icon-btn mobile-only" id="sidebarOpenBtn" aria-label="Open navigation">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="3" y1="6" x2="21" y2="6"></line>
-                <line x1="3" y1="12" x2="21" y2="12"></line>
-                <line x1="3" y1="18" x2="21" y2="18"></line>
-            </svg>
+            <span class="material-symbols-outlined" aria-hidden="true">menu</span>
         </button>
-        <div>
+        <a th:href="@{/dashboard}" class="brand-mark brand-mark-sm mobile-only" aria-hidden="true">
+            <span class="material-symbols-outlined">bolt</span>
+        </a>
+        <div class="topbar-title-wrap">
             <h1 class="topbar-title" th:text="${pageTitle != null ? pageTitle : 'Dashboard'}">Dashboard</h1>
         </div>
     </div>
 
     <div class="topbar-actions">
-        <a th:href="@{/workouts#logWorkoutSection}" class="btn btn-primary btn-sm">Log Workout</a>
-        <a th:href="@{/profile/edit}" class="btn btn-secondary btn-sm">Edit Profile</a>
-        <a th:href="@{/profile}" class="user-badge" th:if="${currentUser != null}"
+        <a th:href="@{/workouts#logWorkoutSection}" class="btn btn-primary btn-sm desktop-only-action">
+            <span class="material-symbols-outlined btn-icon" aria-hidden="true">add</span>
+            <span>Log Workout</span>
+        </a>
+        <a th:href="@{/profile/edit}" class="btn btn-secondary btn-sm desktop-only-action">Edit Profile</a>
+        <a th:href="@{/profile}" class="user-badge desktop-only-action" th:if="${currentUser != null}"
            th:text="'@' + ${currentUser.username}">@athlete</a>
+        <a th:href="@{/profile}" class="mobile-avatar-link mobile-only" th:if="${currentUser != null}"
+           aria-label="Open profile">
+            <span class="user-avatar user-avatar-sm"
+                  th:text="${#strings.substring(currentUser.fullName, 0, 1).toUpperCase()}">A</span>
+        </a>
     </div>
 </header>
 </body>
