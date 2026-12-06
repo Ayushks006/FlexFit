@@ -16,11 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.function.Function;
-import java.util.stream.Collectors;
 
 @Service
 public class LeaderboardService {
@@ -63,11 +62,8 @@ public class LeaderboardService {
         challengeService.syncProgressForUser(currentUser.getId());
 
         String scope = normalizeScope(scopeParam);
-        Map<Long, FitnessProfile> profilesByUserId = fitnessProfileRepository.findAll()
-                .stream()
-                .collect(Collectors.toMap(fp -> fp.getUser().getId(), Function.identity(), (a, b) -> a));
+        FitnessProfile currentProfile = fitnessProfileRepository.findByUserId(currentUser.getId()).orElse(null);
 
-        FitnessProfile currentProfile = profilesByUserId.get(currentUser.getId());
         String targetState = currentProfile != null && currentProfile.getState() != null
                 ? currentProfile.getState().trim()
                 : "";
@@ -81,44 +77,78 @@ public class LeaderboardService {
             default -> "Global";
         };
 
-        List<User> activeUsers = userRepository.findAll().stream()
-                .filter(User::isActive)
-                .toList();
+        List<Object[]> userRows = switch (scope) {
+            case "state" -> targetState.isEmpty()
+                    ? List.of()
+                    : userRepository.findActiveLeaderboardUsersByState(targetState);
+            case "district" -> targetDistrict.isEmpty()
+                    ? List.of()
+                    : userRepository.findActiveLeaderboardUsersByDistrict(targetDistrict, targetState);
+            default -> userRepository.findActiveLeaderboardUsersGlobal();
+        };
 
-        List<LeaderboardEntryDto> entries = new ArrayList<>();
-        for (User u : activeUsers) {
-            FitnessProfile fp = profilesByUserId.get(u.getId());
-            if ("state".equals(scope)) {
-                if (targetState.isEmpty() || fp == null || fp.getState() == null
-                        || !fp.getState().trim().equalsIgnoreCase(targetState)) {
-                    continue;
-                }
-            } else if ("district".equals(scope)) {
-                if (targetDistrict.isEmpty() || fp == null || fp.getDistrict() == null
-                        || !fp.getDistrict().trim().equalsIgnoreCase(targetDistrict)) {
-                    continue;
+        List<LeaderboardEntryDto> entries = new ArrayList<>(userRows.size());
+        if (!userRows.isEmpty()) {
+            List<Long> userIds = new ArrayList<>(userRows.size());
+            for (Object[] row : userRows) {
+                userIds.add(((Number) row[0]).longValue());
+            }
+
+            Map<Long, long[]> challengeStatsByUserId = new HashMap<>();
+            List<Object[]> challengeRows = userChallengeRepository.findCompletedChallengeStatsByUserIds(userIds);
+            if (challengeRows != null) {
+                for (Object[] row : challengeRows) {
+                    Long uid = ((Number) row[0]).longValue();
+                    long completedCount = ((Number) row[1]).longValue();
+                    long points = ((Number) row[2]).longValue();
+                    challengeStatsByUserId.put(uid, new long[]{completedCount, points});
                 }
             }
 
-            long challengePoints = userChallengeRepository.sumCompletedPointsByUserId(u.getId());
-            long taskPoints = dailyTaskCompletionRepository != null
-                    ? dailyTaskCompletionRepository.sumPointsByUserId(u.getId())
-                    : 0;
-            long points = challengePoints + taskPoints;
-            long completedChallenges = userChallengeRepository.countByUserIdAndCompletedTrue(u.getId());
-            long completedWorkouts = workoutLogRepository.countByUserId(u.getId());
+            Map<Long, Long> taskPointsByUserId = new HashMap<>();
+            if (dailyTaskCompletionRepository != null) {
+                List<Object[]> taskRows = dailyTaskCompletionRepository.sumPointsByUserIds(userIds);
+                if (taskRows != null) {
+                    for (Object[] row : taskRows) {
+                        taskPointsByUserId.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+                    }
+                }
+            }
 
-            LeaderboardEntryDto entry = new LeaderboardEntryDto();
-            entry.setUserId(u.getId());
-            entry.setUsername(u.getUsername());
-            entry.setDisplayName(u.getFullName());
-            entry.setState(fp != null ? fp.getState() : null);
-            entry.setDistrict(fp != null ? fp.getDistrict() : null);
-            entry.setTotalPoints(points);
-            entry.setCompletedChallenges(completedChallenges);
-            entry.setCompletedWorkouts(completedWorkouts);
-            entry.setCurrentUser(u.getId().equals(currentUser.getId()));
-            entries.add(entry);
+            Map<Long, Long> workoutCountsByUserId = new HashMap<>();
+            List<Object[]> workoutRows = workoutLogRepository.countWorkoutsByUserIds(userIds);
+            if (workoutRows != null) {
+                for (Object[] row : workoutRows) {
+                    workoutCountsByUserId.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+                }
+            }
+
+            for (Object[] row : userRows) {
+                Long uid = ((Number) row[0]).longValue();
+                String uname = (String) row[1];
+                String displayName = (String) row[2];
+                String state = (String) row[3];
+                String district = (String) row[4];
+
+                long[] challengeStats = challengeStatsByUserId.get(uid);
+                long completedChallenges = challengeStats != null ? challengeStats[0] : 0L;
+                long challengePoints = challengeStats != null ? challengeStats[1] : 0L;
+                long taskPoints = taskPointsByUserId.getOrDefault(uid, 0L);
+                long points = challengePoints + taskPoints;
+                long completedWorkouts = workoutCountsByUserId.getOrDefault(uid, 0L);
+
+                LeaderboardEntryDto entry = new LeaderboardEntryDto();
+                entry.setUserId(uid);
+                entry.setUsername(uname);
+                entry.setDisplayName(displayName);
+                entry.setState(state);
+                entry.setDistrict(district);
+                entry.setTotalPoints(points);
+                entry.setCompletedChallenges(completedChallenges);
+                entry.setCompletedWorkouts(completedWorkouts);
+                entry.setCurrentUser(uid.equals(currentUser.getId()));
+                entries.add(entry);
+            }
         }
 
         entries.sort(Comparator

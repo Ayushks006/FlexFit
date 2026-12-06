@@ -2,6 +2,7 @@ package com.flexfit.backend.service;
 
 import com.flexfit.backend.dto.request.ProfileUpdateRequest;
 import com.flexfit.backend.dto.response.FitnessProfileDto;
+import com.flexfit.backend.dto.response.UserDto;
 import com.flexfit.backend.entity.FitnessProfile;
 import com.flexfit.backend.entity.User;
 import com.flexfit.backend.exception.ResourceNotFoundException;
@@ -13,12 +14,28 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class ProfileService {
 
+    public record UserProfileContext(User user, FitnessProfile profile, UserDto userDto, FitnessProfileDto profileDto) {
+    }
+
     private final UserRepository userRepository;
     private final FitnessProfileRepository fitnessProfileRepository;
 
     public ProfileService(UserRepository userRepository, FitnessProfileRepository fitnessProfileRepository) {
         this.userRepository = userRepository;
         this.fitnessProfileRepository = fitnessProfileRepository;
+    }
+
+    @Transactional(readOnly = true)
+    public UserProfileContext getUserProfileContext(String username) {
+        User user = userRepository.findByUsername(username)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found: " + username));
+        FitnessProfile profile = fitnessProfileRepository.findByUserId(user.getId()).orElse(null);
+        return new UserProfileContext(
+                user,
+                profile,
+                AuthService.mapToUserDto(user),
+                profile != null ? AuthService.mapToProfileDto(profile) : null
+        );
     }
 
     @Transactional(readOnly = true)

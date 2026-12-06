@@ -84,7 +84,7 @@ class ChallengeAndLeaderboardServiceTest {
         when(userRepository.findByUsername("athlete1")).thenReturn(Optional.of(user1));
         when(challengeRepository.findById(100L)).thenReturn(Optional.of(consistencyChallenge));
         when(userChallengeRepository.existsByUserIdAndChallengeId(1L, 100L)).thenReturn(false);
-        when(userChallengeRepository.save(any(UserChallenge.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(userChallengeRepository.saveAndFlush(any(UserChallenge.class))).thenAnswer(inv -> inv.getArgument(0));
 
         ChallengeViewDto joined = challengeService.joinChallenge("athlete1", 100L);
         assertEquals("In Progress", joined.getStatus());
@@ -97,7 +97,7 @@ class ChallengeAndLeaderboardServiceTest {
     @Test
     @DisplayName("Challenge progress syncs from real WorkoutLogs, completes once, and prevents duplicate points")
     void testProgressSyncAndCompletionIdempotency() {
-        LocalDateTime joinedAt = LocalDateTime.now().minusHours(2);
+        LocalDateTime joinedAt = LocalDateTime.now().minusDays(2);
         UserChallenge uc = new UserChallenge();
         uc.setUser(user1);
         uc.setChallenge(consistencyChallenge);
@@ -110,7 +110,7 @@ class ChallengeAndLeaderboardServiceTest {
         w1.setCompletedAt(joinedAt.plusMinutes(10));
         WorkoutLog w2 = new WorkoutLog();
         w2.setWorkoutType("Cardio");
-        w2.setCompletedAt(joinedAt.plusMinutes(20));
+        w2.setCompletedAt(joinedAt.plusDays(1));
 
         when(userRepository.findByUsername("athlete1")).thenReturn(Optional.of(user1));
         when(userChallengeRepository.findByUserIdOrderByJoinedAtDesc(1L)).thenReturn(List.of(uc));
@@ -146,15 +146,26 @@ class ChallengeAndLeaderboardServiceTest {
 
         when(userRepository.findByUsername("athlete1")).thenReturn(Optional.of(user1));
         when(userChallengeRepository.findByUserIdOrderByJoinedAtDesc(1L)).thenReturn(List.of());
-        when(fitnessProfileRepository.findAll()).thenReturn(List.of(p1, p2));
-        when(userRepository.findAll()).thenReturn(List.of(user1, user2));
+        when(fitnessProfileRepository.findByUserId(1L)).thenReturn(Optional.of(p1));
+        when(userRepository.findActiveLeaderboardUsersGlobal()).thenReturn(List.of(
+                new Object[]{1L, "athlete1", user1.getFullName(), "California", "Downtown"},
+                new Object[]{2L, "athlete2", user2.getFullName(), "Texas", "Austin"}
+        ));
+        when(userRepository.findActiveLeaderboardUsersByState("California")).thenReturn(List.<Object[]>of(
+                new Object[]{1L, "athlete1", user1.getFullName(), "California", "Downtown"}
+        ));
+        when(userRepository.findActiveLeaderboardUsersByDistrict("Downtown", "California")).thenReturn(List.<Object[]>of(
+                new Object[]{1L, "athlete1", user1.getFullName(), "California", "Downtown"}
+        ));
 
-        when(userChallengeRepository.sumCompletedPointsByUserId(1L)).thenReturn(150L);
-        when(userChallengeRepository.sumCompletedPointsByUserId(2L)).thenReturn(300L);
-        when(userChallengeRepository.countByUserIdAndCompletedTrue(1L)).thenReturn(1L);
-        when(userChallengeRepository.countByUserIdAndCompletedTrue(2L)).thenReturn(2L);
-        when(workoutLogRepository.countByUserId(1L)).thenReturn(3L);
-        when(workoutLogRepository.countByUserId(2L)).thenReturn(5L);
+        when(userChallengeRepository.findCompletedChallengeStatsByUserIds(any())).thenReturn(List.of(
+                new Object[]{1L, 1L, 150L},
+                new Object[]{2L, 2L, 300L}
+        ));
+        when(workoutLogRepository.countWorkoutsByUserIds(any())).thenReturn(List.of(
+                new Object[]{1L, 3L},
+                new Object[]{2L, 5L}
+        ));
 
         LeaderboardResponseDto global = leaderboardService.getLeaderboard("athlete1", "global");
         assertEquals(2, global.getEntries().size());
@@ -181,19 +192,26 @@ class ChallengeAndLeaderboardServiceTest {
 
         when(userRepository.findByUsername("athlete1")).thenReturn(Optional.of(user1));
         when(userChallengeRepository.findByUserIdOrderByJoinedAtDesc(1L)).thenReturn(List.of());
-        when(fitnessProfileRepository.findAll()).thenReturn(List.of());
-        when(userRepository.findAll()).thenReturn(List.of(user1, user2));
+        when(fitnessProfileRepository.findByUserId(1L)).thenReturn(Optional.empty());
+        when(userRepository.findActiveLeaderboardUsersGlobal()).thenReturn(List.of(
+                new Object[]{1L, "athlete1", user1.getFullName(), null, null},
+                new Object[]{2L, "athlete2", user2.getFullName(), null, null}
+        ));
 
         // User 1 has 150 challenge points + 35 daily task points = 185 total
-        when(userChallengeRepository.sumCompletedPointsByUserId(1L)).thenReturn(150L);
-        when(taskRepo.sumPointsByUserId(1L)).thenReturn(35L);
-
         // User 2 has 100 challenge points + 100 daily task points = 200 total
-        when(userChallengeRepository.sumCompletedPointsByUserId(2L)).thenReturn(100L);
-        when(taskRepo.sumPointsByUserId(2L)).thenReturn(100L);
-
-        when(userChallengeRepository.countByUserIdAndCompletedTrue(anyLong())).thenReturn(1L);
-        when(workoutLogRepository.countByUserId(anyLong())).thenReturn(2L);
+        when(userChallengeRepository.findCompletedChallengeStatsByUserIds(any())).thenReturn(List.of(
+                new Object[]{1L, 1L, 150L},
+                new Object[]{2L, 1L, 100L}
+        ));
+        when(taskRepo.sumPointsByUserIds(any())).thenReturn(List.of(
+                new Object[]{1L, 35L},
+                new Object[]{2L, 100L}
+        ));
+        when(workoutLogRepository.countWorkoutsByUserIds(any())).thenReturn(List.of(
+                new Object[]{1L, 2L},
+                new Object[]{2L, 2L}
+        ));
 
         LeaderboardResponseDto response = serviceWithTasks.getLeaderboard("athlete1", "global");
         assertEquals(2, response.getEntries().size());
@@ -209,8 +227,7 @@ class ChallengeAndLeaderboardServiceTest {
     void testEmptyLeaderboardBehavior() {
         when(userRepository.findByUsername("athlete1")).thenReturn(Optional.of(user1));
         when(userChallengeRepository.findByUserIdOrderByJoinedAtDesc(1L)).thenReturn(List.of());
-        when(fitnessProfileRepository.findAll()).thenReturn(List.of());
-        when(userRepository.findAll()).thenReturn(List.of(user1));
+        when(fitnessProfileRepository.findByUserId(1L)).thenReturn(Optional.empty());
 
         LeaderboardResponseDto emptyDistrict = leaderboardService.getLeaderboard("athlete1", "district");
         assertTrue(emptyDistrict.getEntries().isEmpty());

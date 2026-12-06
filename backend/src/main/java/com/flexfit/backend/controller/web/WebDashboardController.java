@@ -6,6 +6,7 @@ import com.flexfit.backend.dto.response.FitnessProfileDto;
 import com.flexfit.backend.dto.response.TaskCompletionResultDto;
 import com.flexfit.backend.dto.response.TodayTasksSummaryDto;
 import com.flexfit.backend.dto.response.UserDto;
+import com.flexfit.backend.dto.response.WorkoutSummaryDto;
 import com.flexfit.backend.exception.ResourceNotFoundException;
 import com.flexfit.backend.service.AuthService;
 import com.flexfit.backend.service.ChallengeService;
@@ -14,10 +15,12 @@ import com.flexfit.backend.service.NutritionService;
 import com.flexfit.backend.service.ProfileService;
 import com.flexfit.backend.service.WorkoutService;
 import jakarta.validation.Valid;
+import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
 import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
@@ -55,12 +58,20 @@ public class WebDashboardController {
 
     @GetMapping("/dashboard")
     public String dashboard(@AuthenticationPrincipal UserDetails userDetails, Model model) {
-        FitnessProfileDto profile = populateUserContext(userDetails, model, "dashboard", "Dashboard");
-        model.addAttribute("workoutSummary", workoutService.getWorkoutSummary(userDetails.getUsername()));
-        model.addAttribute("nutritionSummary", nutritionService.getDailySummary(userDetails.getUsername(), LocalDate.now()));
-        model.addAttribute("challengesOverview", challengeService.getChallengesOverview(userDetails.getUsername()));
+        ProfileService.UserProfileContext ctx = profileService.getUserProfileContext(userDetails.getUsername());
+        FitnessProfileDto profile = ctx.profileDto();
+        model.addAttribute("currentUser", ctx.userDto());
+        model.addAttribute("profile", profile);
+        model.addAttribute("activePage", "dashboard");
+        model.addAttribute("pageTitle", "Dashboard");
 
-        TodayTasksSummaryDto todayTasks = dailyTaskService.getTodayTasksSummary(userDetails.getUsername());
+        WorkoutSummaryDto workoutSummary = workoutService.getWorkoutSummary(ctx.user());
+        model.addAttribute("workoutSummary", workoutSummary);
+        model.addAttribute("nutritionSummary", nutritionService.getDailySummary(
+                ctx.user(), ctx.profile(), LocalDate.now(), (long) workoutSummary.getWeeklyWorkouts()));
+        model.addAttribute("challengesOverview", challengeService.getChallengesOverview(ctx.user()));
+
+        TodayTasksSummaryDto todayTasks = dailyTaskService.getTodayTasksSummary(ctx.user(), ctx.profile());
         model.addAttribute("todayTasks", todayTasks);
 
         if (profile != null) {
@@ -102,8 +113,16 @@ public class WebDashboardController {
     @PostMapping("/dashboard/tasks/complete-meal")
     public String completeMealFromDashboard(
             @AuthenticationPrincipal UserDetails userDetails,
-            @ModelAttribute MealCompletionRequest request,
+            @Valid @ModelAttribute MealCompletionRequest request,
+            BindingResult bindingResult,
             RedirectAttributes redirectAttributes) {
+        if (bindingResult.hasErrors()) {
+            String msg = bindingResult.getFieldErrors().isEmpty()
+                    ? "Invalid meal completion values."
+                    : bindingResult.getFieldErrors().get(0).getDefaultMessage();
+            redirectAttributes.addFlashAttribute("errorMessage", msg);
+            return "redirect:/dashboard";
+        }
         if (request.getConfirmed() == null || !request.getConfirmed()) {
             redirectAttributes.addFlashAttribute("errorMessage",
                     "Confirmation required: please confirm you consumed this meal.");

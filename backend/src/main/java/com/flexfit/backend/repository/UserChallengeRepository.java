@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -24,4 +25,10 @@ public interface UserChallengeRepository extends JpaRepository<UserChallenge, Lo
            "FROM UserChallenge uc " +
            "WHERE uc.user.id = :userId AND uc.completed = true")
     long sumCompletedPointsByUserId(@Param("userId") Long userId);
+
+    @Query("SELECT uc.user.id, COUNT(uc), COALESCE(SUM(uc.challenge.pointsReward), 0) " +
+           "FROM UserChallenge uc " +
+           "WHERE uc.completed = true AND uc.user.id IN :userIds " +
+           "GROUP BY uc.user.id")
+    List<Object[]> findCompletedChallengeStatsByUserIds(@Param("userIds") Collection<Long> userIds);
 }
