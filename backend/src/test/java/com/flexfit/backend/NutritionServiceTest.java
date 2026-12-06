@@ -169,4 +169,38 @@ class NutritionServiceTest {
         assertThrows(ResourceNotFoundException.class, () -> nutritionService.deleteMeal("nutriuser", 999L));
         verify(nutritionLogRepository, never()).delete(any());
     }
+
+    @Test
+    @DisplayName("Meal alternatives respect vegetarian, non-vegetarian, allergy, and dietary restriction filters")
+    void testMealAlternativeFiltering() {
+        // 1. Vegetarian + Dairy/Nuts allergy
+        profile.setDietPreference("Vegetarian");
+        profile.setFoodAllergies("Dairy, Nuts");
+        profile.setDietaryRestrictions(null);
+        List<FoodRecommendationDto> vegDairyFree = engine.recommendAlternativesForSlot(
+                profile, "Breakfast", 500, BigDecimal.valueOf(30), "Besan Chilla & Mint Chutney");
+        assertFalse(vegDairyFree.isEmpty());
+        assertTrue(vegDairyFree.stream().allMatch(f -> "Vegetarian".equalsIgnoreCase(f.getCategory())));
+        assertTrue(vegDairyFree.stream().noneMatch(f ->
+                f.getName().toLowerCase().contains("milk")
+                        || f.getName().toLowerCase().contains("curd")
+                        || f.getName().toLowerCase().contains("paneer")
+                        || f.getName().toLowerCase().contains("almonds")
+                        || f.getName().equals("Besan Chilla & Mint Chutney")));
+
+        // 2. Non-vegetarian + Gluten-free + Eggless restrictions
+        profile.setDietPreference("Non-Vegetarian");
+        profile.setFoodAllergies(null);
+        profile.setDietaryRestrictions("Gluten-free, Eggless");
+        List<FoodRecommendationDto> nonVegRestricted = engine.recommendAlternativesForSlot(
+                profile, "Lunch", 600, BigDecimal.valueOf(40), null);
+        assertFalse(nonVegRestricted.isEmpty());
+        assertTrue(nonVegRestricted.stream().anyMatch(f -> "Non-Vegetarian".equalsIgnoreCase(f.getCategory())));
+        assertTrue(nonVegRestricted.stream().noneMatch(f ->
+                f.getName().toLowerCase().contains("eggs")
+                        || f.getName().toLowerCase().contains("egg ")
+                        || f.getName().toLowerCase().contains("toast")
+                        || f.getName().toLowerCase().contains("wrap")
+                        || f.getName().toLowerCase().contains("oats")));
+    }
 }

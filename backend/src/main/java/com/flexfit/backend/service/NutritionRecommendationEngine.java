@@ -52,10 +52,22 @@ public class NutritionRecommendationEngine {
                     285, 14, 42, 6, Set.of("dairy", "milk", "oats", "gluten", "lactose", "vegetarian")),
             new FoodCandidate("Stir-Fried Soy Chunks & Greens", "Vegetarian", "Dinner / Lunch", "60 g dry soy chunks",
                     250, 28, 20, 4, Set.of("soy", "soya", "tofu", "vegetarian", "vegan")),
+            new FoodCandidate("Besan Chilla & Mint Chutney", "Vegetarian", "Breakfast / Snacks", "2 chillas (160 g)",
+                    240, 14, 28, 7, Set.of("gram", "besan", "legumes", "vegetarian", "vegan")),
+            new FoodCandidate("Quinoa & Roasted Veggie Bowl", "Vegetarian", "Lunch / Dinner", "1 bowl (260 g)",
+                    310, 12, 48, 8, Set.of("quinoa", "vegetables", "vegetarian", "vegan")),
+            new FoodCandidate("Roasted Makhana & Almonds", "Vegetarian", "Snacks", "35 g makhana + 15 g almonds",
+                    210, 7, 22, 10, Set.of("nuts", "nut", "almonds", "makhana", "vegetarian", "vegan")),
+            new FoodCandidate("Tofu Scramble & Multigrain Toast", "Vegetarian", "Breakfast", "150 g tofu + 1 slice",
+                    270, 20, 24, 10, Set.of("soy", "tofu", "gluten", "wheat", "vegetarian", "vegan")),
             new FoodCandidate("Boiled Eggs & Whole-Grain Toast", "Non-Vegetarian", "Breakfast", "3 whole eggs + 1 slice",
                     310, 21, 16, 17, Set.of("egg", "eggs", "gluten", "wheat", "non-vegetarian")),
+            new FoodCandidate("Egg White & Spinach Omelette", "Non-Vegetarian", "Breakfast / Snacks", "4 egg whites + spinach",
+                    165, 22, 4, 5, Set.of("egg", "eggs", "non-vegetarian")),
             new FoodCandidate("Grilled Chicken Breast & Veggies", "Non-Vegetarian", "Lunch / Dinner", "160 g chicken breast",
                     290, 38, 10, 9, Set.of("chicken", "poultry", "meat", "non-vegetarian")),
+            new FoodCandidate("Grilled Chicken & Quinoa Wrap", "Non-Vegetarian", "Lunch / Snacks", "120 g chicken + wrap",
+                    330, 30, 32, 9, Set.of("chicken", "poultry", "meat", "gluten", "wheat", "non-vegetarian")),
             new FoodCandidate("Baked Fish Fillet & Quinoa", "Non-Vegetarian", "Dinner", "150 g fish + 100 g quinoa",
                     340, 32, 24, 12, Set.of("fish", "seafood", "non-vegetarian"))
     );
@@ -162,14 +174,8 @@ public class NutritionRecommendationEngine {
     public List<FoodRecommendationDto> recommendFoods(FitnessProfile profile,
                                                       int remainingCalories,
                                                       BigDecimal remainingProteinG) {
-        boolean vegetarianOnly = profile != null
-                && profile.getDietPreference() != null
-                && profile.getDietPreference().trim().equalsIgnoreCase("Vegetarian");
-
-        Set<String> excludedTerms = parseExclusionTokens(
-                profile != null ? profile.getFoodAllergies() : null,
-                profile != null ? profile.getDietaryRestrictions() : null
-        );
+        boolean vegetarianOnly = isVegetarianOnly(profile);
+        Set<String> excludedTerms = buildExclusions(profile);
 
         String goal = profile != null && profile.getFitnessGoal() != null
                 ? profile.getFitnessGoal().toLowerCase(Locale.ROOT)
@@ -187,12 +193,102 @@ public class NutritionRecommendationEngine {
         List<FoodRecommendationDto> results = new ArrayList<>();
         for (FoodCandidate f : eligible) {
             String reason = buildReason(f, remainingCalories, proteinNeeded, vegetarianOnly);
-            results.add(new FoodRecommendationDto(
-                    f.name(), f.category(), f.mealSlot(), f.servingSize(),
-                    f.calories(), f.proteinG(), f.carbsG(), f.fatsG(), reason
-            ));
+            results.add(toDto(f, reason));
         }
         return results;
+    }
+
+    public List<FoodRecommendationDto> recommendAlternativesForSlot(FitnessProfile profile,
+                                                                    String slot,
+                                                                    int remainingCalories,
+                                                                    BigDecimal remainingProteinG,
+                                                                    String currentMealName) {
+        boolean vegetarianOnly = isVegetarianOnly(profile);
+        Set<String> excludedTerms = buildExclusions(profile);
+        String normalizedSlot = slot != null ? slot.trim().toLowerCase(Locale.ROOT) : "";
+        String currentLower = currentMealName != null ? currentMealName.trim().toLowerCase(Locale.ROOT) : "";
+        String goal = profile != null && profile.getFitnessGoal() != null
+                ? profile.getFitnessGoal().toLowerCase(Locale.ROOT)
+                : "general fitness";
+        double proteinNeeded = remainingProteinG != null ? remainingProteinG.doubleValue() : 40.0;
+
+        List<FoodCandidate> candidates = FOOD_CATALOG.stream()
+                .filter(f -> !vegetarianOnly || "Vegetarian".equalsIgnoreCase(f.category()))
+                .filter(f -> !matchesExcluded(f, excludedTerms))
+                .filter(f -> normalizedSlot.isEmpty() || f.mealSlot().toLowerCase(Locale.ROOT).contains(normalizedSlot))
+                .filter(f -> currentLower.isEmpty() || !f.name().toLowerCase(Locale.ROOT).equals(currentLower))
+                .sorted(Comparator.comparingInt((FoodCandidate f) -> scoreCandidate(f, remainingCalories, proteinNeeded, goal)).reversed())
+                .limit(4)
+                .toList();
+
+        // If slot-specific alternatives are scarce after strict allergy filtering, relax slot filter while keeping diet/allergy rules
+        if (candidates.isEmpty() && !normalizedSlot.isEmpty()) {
+            candidates = FOOD_CATALOG.stream()
+                    .filter(f -> !vegetarianOnly || "Vegetarian".equalsIgnoreCase(f.category()))
+                    .filter(f -> !matchesExcluded(f, excludedTerms))
+                    .filter(f -> currentLower.isEmpty() || !f.name().toLowerCase(Locale.ROOT).equals(currentLower))
+                    .sorted(Comparator.comparingInt((FoodCandidate f) -> scoreCandidate(f, remainingCalories, proteinNeeded, goal)).reversed())
+                    .limit(4)
+                    .toList();
+        }
+
+        List<FoodRecommendationDto> results = new ArrayList<>();
+        for (FoodCandidate f : candidates) {
+            results.add(toDto(f, buildReason(f, remainingCalories, proteinNeeded, vegetarianOnly)));
+        }
+        return results;
+    }
+
+    public FoodRecommendationDto findEligibleFoodByName(FitnessProfile profile, String mealName) {
+        if (mealName == null || mealName.isBlank()) {
+            return null;
+        }
+        boolean vegetarianOnly = isVegetarianOnly(profile);
+        Set<String> excludedTerms = buildExclusions(profile);
+        String target = mealName.trim().toLowerCase(Locale.ROOT);
+
+        return FOOD_CATALOG.stream()
+                .filter(f -> f.name().toLowerCase(Locale.ROOT).equals(target))
+                .filter(f -> !vegetarianOnly || "Vegetarian".equalsIgnoreCase(f.category()))
+                .filter(f -> !matchesExcluded(f, excludedTerms))
+                .findFirst()
+                .map(f -> toDto(f, "Selected replacement meal matching your dietary profile."))
+                .orElse(null);
+    }
+
+    private FoodRecommendationDto toDto(FoodCandidate f, String reason) {
+        return new FoodRecommendationDto(
+                f.name(), f.category(), f.mealSlot(), f.servingSize(),
+                f.calories(), f.proteinG(), f.carbsG(), f.fatsG(), reason
+        );
+    }
+
+    private boolean isVegetarianOnly(FitnessProfile profile) {
+        if (profile == null) {
+            return false;
+        }
+        String pref = profile.getDietPreference() != null ? profile.getDietPreference().trim().toLowerCase(Locale.ROOT) : "";
+        String rest = profile.getDietaryRestrictions() != null ? profile.getDietaryRestrictions().trim().toLowerCase(Locale.ROOT) : "";
+        return pref.equals("vegetarian") || pref.equals("vegan") || rest.contains("vegetarian") || rest.contains("vegan");
+    }
+
+    private Set<String> buildExclusions(FitnessProfile profile) {
+        Set<String> excluded = parseExclusionTokens(
+                profile != null ? profile.getFoodAllergies() : null,
+                profile != null ? profile.getDietaryRestrictions() : null
+        );
+        String pref = profile != null && profile.getDietPreference() != null
+                ? profile.getDietPreference().trim().toLowerCase(Locale.ROOT)
+                : "";
+        if (pref.equals("vegan") || excluded.contains("vegan")) {
+            excluded.add("dairy");
+            excluded.add("egg");
+            excluded.add("milk");
+        }
+        if (excluded.contains("eggless")) {
+            excluded.add("egg");
+        }
+        return excluded;
     }
 
     private int scoreCandidate(FoodCandidate f, int remainingCalories, double proteinNeeded, String goal) {
@@ -233,7 +329,7 @@ public class NutritionRecommendationEngine {
     private Set<String> parseExclusionTokens(String allergies, String restrictions) {
         String combined = ((allergies != null ? allergies : "") + "," + (restrictions != null ? restrictions : ""))
                 .toLowerCase(Locale.ROOT);
-        return Arrays.stream(combined.split("[,;/\\s]+"))
+        return Arrays.stream(combined.split("[,;/\\s-]+"))
                 .map(String::trim)
                 .filter(s -> s.length() >= 3 && !s.equals("none") && !s.equals("and") && !s.equals("free"))
                 .collect(Collectors.toSet());
@@ -243,13 +339,15 @@ public class NutritionRecommendationEngine {
         if (excludedTerms.isEmpty()) {
             return false;
         }
-        String lowerName = food.name().toLowerCase(Locale.ROOT);
+        String[] nameWords = food.name().toLowerCase(Locale.ROOT).split("[^a-z0-9]+");
         for (String term : excludedTerms) {
-            if (lowerName.contains(term)) {
-                return true;
+            for (String word : nameWords) {
+                if (!word.isEmpty() && (word.equals(term) || word.startsWith(term) || term.startsWith(word))) {
+                    return true;
+                }
             }
             for (String tag : food.tags()) {
-                if (tag.contains(term) || term.contains(tag)) {
+                if (tag.equals(term) || tag.startsWith(term) || term.startsWith(tag)) {
                     return true;
                 }
             }

@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/nutrition")
@@ -39,6 +40,30 @@ public class NutritionController {
         TaskCompletionResultDto result = dailyTaskService.completeRecommendedMeal(
                 userDetails.getUsername(), request);
         return ResponseEntity.ok(ApiResponse.success(result.getMessage(), result));
+    }
+
+    @GetMapping("/alternatives")
+    public ResponseEntity<ApiResponse<List<FoodRecommendationDto>>> getMealAlternatives(
+            @AuthenticationPrincipal UserDetails userDetails,
+            @RequestParam(name = "mealType") String mealType,
+            @RequestParam(name = "date", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        List<FoodRecommendationDto> alternatives = dailyTaskService.getMealAlternatives(
+                userDetails.getUsername(), mealType, date);
+        return ResponseEntity.ok(ApiResponse.success("Meal alternatives generated", alternatives));
+    }
+
+    @PostMapping("/replace-recommended")
+    public ResponseEntity<ApiResponse<FoodRecommendationDto>> replaceRecommended(
+            @AuthenticationPrincipal UserDetails userDetails,
+            @RequestBody Map<String, String> body) {
+        String mealType = body != null ? body.get("mealType") : null;
+        String mealName = body != null ? body.get("mealName") : null;
+        String dateRaw = body != null ? body.get("date") : null;
+        LocalDate date = (dateRaw != null && !dateRaw.isBlank()) ? LocalDate.parse(dateRaw) : null;
+
+        FoodRecommendationDto replaced = dailyTaskService.replaceRecommendedMeal(
+                userDetails.getUsername(), mealType, mealName, date);
+        return ResponseEntity.ok(ApiResponse.success("Recommended meal replaced (no extra points awarded)", replaced));
     }
 
     @GetMapping("/summary")

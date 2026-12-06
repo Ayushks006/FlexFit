@@ -7,7 +7,7 @@
 
         <div th:if="${successMessage}" class="alert alert-success" role="status">
             <span th:text="${successMessage}">Meal logged.</span>
-            <span th:if="${pointsAwarded}" style="margin-left: 8px; font-weight: 700; color: #FF7043;">
+            <span th:if="${pointsAwarded}" class="points-awarded-inline font-metric">
                 (+<span th:text="${pointsAwarded}">15</span> Points Earned!)
             </span>
         </div>
@@ -17,6 +17,27 @@
         <div th:if="${errorMessage}" class="alert alert-danger" role="alert" th:text="${errorMessage}">
             Error message.
         </div>
+
+        <!-- Quick Entry Points Banner -->
+        <section class="card nutrition-actions-bar">
+            <div>
+                <span class="eyebrow-badge">Daily Fueling</span>
+                <h2 style="margin-bottom:4px;">Macronutrient &amp; Meal Planner</h2>
+                <p class="text-muted text-sm" style="margin-bottom:0;">
+                    Track real intake against your Mifflin-St Jeor targets.
+                </p>
+            </div>
+            <div class="nutrition-cta-group">
+                <a href="#logMealSection" class="btn btn-primary btn-sm">
+                    <span class="material-symbols-outlined btn-icon" aria-hidden="true">add</span>
+                    <span>Log a Meal</span>
+                </a>
+                <button type="button" id="openAiFoodScanBtn" class="btn btn-secondary btn-sm">
+                    <span class="material-symbols-outlined btn-icon" aria-hidden="true">photo_camera</span>
+                    <span>AI Food Scan</span>
+                </button>
+            </div>
+        </section>
 
         <!-- Missing Profile Guidance -->
         <section th:if="${!nutritionSummary.target.calculable}" class="card">
@@ -35,7 +56,7 @@
         <section class="metrics-grid">
             <article class="card metric-card">
                 <div class="metric-label">Daily Calorie Target</div>
-                <div class="metric-value"
+                <div class="metric-value font-metric"
                      th:text="${nutritionSummary.target.calculable ? nutritionSummary.target.targetCalories + ' kcal' : '--'}">--</div>
                 <div class="metric-sub"
                      th:text="${nutritionSummary.target.calculable ? 'Est. BMR: ' + nutritionSummary.target.bmrCalories + ' kcal' : 'Profile required'}">--</div>
@@ -43,14 +64,14 @@
 
             <article class="card metric-card">
                 <div class="metric-label">Consumed (<span th:text="${#temporals.format(selectedDate, 'MMM dd')}">Today</span>)</div>
-                <div class="metric-value accent-primary" th:text="${nutritionSummary.caloriesConsumed + ' kcal'}">0 kcal</div>
+                <div class="metric-value font-metric accent-primary" th:text="${nutritionSummary.caloriesConsumed + ' kcal'}">0 kcal</div>
                 <div class="metric-sub"
                      th:text="${nutritionSummary.mealsLoggedCount + ' meal(s) logged'}">0 meal(s) logged</div>
             </article>
 
             <article class="card metric-card">
                 <div class="metric-label">Remaining Calories</div>
-                <div class="metric-value"
+                <div class="metric-value font-metric"
                      th:text="${nutritionSummary.target.calculable ? nutritionSummary.remainingCalories + ' kcal' : '--'}">--</div>
                 <div class="metric-sub"
                      th:text="${nutritionSummary.target.calculable ? nutritionSummary.calorieProgressPercent + '% of daily target' : '--'}">--</div>
@@ -82,7 +103,7 @@
                 <div class="macro-bar-card">
                     <div class="macro-bar-top">
                         <strong>Calories</strong>
-                        <span th:text="${nutritionSummary.caloriesConsumed + ' / ' + nutritionSummary.target.targetCalories + ' kcal'}">0 / 2000 kcal</span>
+                        <span class="font-metric" th:text="${nutritionSummary.caloriesConsumed + ' / ' + nutritionSummary.target.targetCalories + ' kcal'}">0 / 2000 kcal</span>
                     </div>
                     <div class="progress-track">
                         <div class="progress-fill" th:style="'width:' + ${nutritionSummary.calorieProgressPercent} + '%;'"></div>
@@ -93,10 +114,10 @@
                 <div class="macro-bar-card">
                     <div class="macro-bar-top">
                         <strong>Protein</strong>
-                        <span th:text="${nutritionSummary.proteinConsumedG + ' / ' + nutritionSummary.target.proteinTargetG + ' g'}">0 / 130 g</span>
+                        <span class="font-metric" th:text="${nutritionSummary.proteinConsumedG + ' / ' + nutritionSummary.target.proteinTargetG + ' g'}">0 / 130 g</span>
                     </div>
                     <div class="progress-track">
-                        <div class="progress-fill" th:style="'width:' + ${nutritionSummary.proteinProgressPercent} + '%;'"></div>
+                        <div class="progress-fill progress-fill-tertiary" th:style="'width:' + ${nutritionSummary.proteinProgressPercent} + '%;'"></div>
                     </div>
                     <span class="text-muted text-sm" th:text="${nutritionSummary.remainingProteinG + ' g remaining'}">0 g remaining</span>
                 </div>
@@ -104,7 +125,7 @@
                 <div class="macro-bar-card">
                     <div class="macro-bar-top">
                         <strong>Carbohydrates</strong>
-                        <span th:text="${nutritionSummary.carbsConsumedG + ' / ' + nutritionSummary.target.carbsTargetG + ' g'}">0 / 220 g</span>
+                        <span class="font-metric" th:text="${nutritionSummary.carbsConsumedG + ' / ' + nutritionSummary.target.carbsTargetG + ' g'}">0 / 220 g</span>
                     </div>
                     <div class="progress-track">
                         <div class="progress-fill" th:style="'width:' + ${nutritionSummary.carbsProgressPercent} + '%;'"></div>
@@ -115,7 +136,7 @@
                 <div class="macro-bar-card">
                     <div class="macro-bar-top">
                         <strong>Fats</strong>
-                        <span th:text="${nutritionSummary.fatsConsumedG + ' / ' + nutritionSummary.target.fatsTargetG + ' g'}">0 / 60 g</span>
+                        <span class="font-metric" th:text="${nutritionSummary.fatsConsumedG + ' / ' + nutritionSummary.target.fatsTargetG + ' g'}">0 / 60 g</span>
                     </div>
                     <div class="progress-track">
                         <div class="progress-fill" th:style="'width:' + ${nutritionSummary.fatsProgressPercent} + '%;'"></div>
@@ -128,6 +149,66 @@
                 <strong th:text="${nutritionSummary.target.goalAdjustmentNote}">Goal note</strong>
                 &mdash; <span th:text="${nutritionSummary.target.disclaimer}">Disclaimer</span>
             </p>
+        </section>
+
+        <!-- Today's Recommended Meals with One-Click Completion -->
+        <section class="page-stack" th:if="${todayTasks != null && !#lists.isEmpty(todayTasks.mealTasks)}">
+            <div class="panel-header" style="margin-bottom:0;">
+                <div>
+                    <h2>Today's Recommended Meals</h2>
+                    <p class="text-muted text-sm">
+                        One-click meal completion with automatic points awards. Confirm consumption to record calories &amp; macros.
+                    </p>
+                </div>
+                <div class="badge-numeric font-metric" th:text="${todayTasks.pointsEarnedToday + ' / ' + todayTasks.totalPossiblePointsToday + ' pts Today'}">
+                    0 / 65 pts Today
+                </div>
+            </div>
+
+            <div class="food-rec-grid">
+                <article class="card rec-card" th:each="mealTask : ${todayTasks.mealTasks}">
+                    <div class="rec-header">
+                        <span class="status-pill" th:text="${mealTask.category}">Breakfast</span>
+                        <span class="badge-numeric font-metric" th:text="'+' + ${mealTask.points} + ' pts'">+10 pts</span>
+                    </div>
+                    <h3 th:text="${mealTask.title}">Meal Name</h3>
+                    <div class="rec-calorie-note font-metric"
+                         th:text="${mealTask.calories + ' kcal • ' + mealTask.details}">
+                        350 kcal
+                    </div>
+
+                    <div th:if="${mealTask.completed}" class="task-done-pill task-done-pill-lg">
+                        <span class="material-symbols-outlined" aria-hidden="true">check_circle</span>
+                        <span th:text="'Completed (+' + ${mealTask.pointsAwarded} + ' pts)'">Completed</span>
+                    </div>
+
+                    <form th:if="${!mealTask.completed}" th:action="@{/nutrition/complete-recommended}" method="post" class="rec-log-form">
+                        <input type="hidden" name="mealType" th:value="${mealTask.category}">
+                        <input type="hidden" name="mealName" th:value="${mealTask.title}">
+                        <input type="hidden" name="calories" th:value="${mealTask.calories}">
+                        <input type="hidden" name="proteinG" th:value="${mealTask.proteinG}">
+                        <input type="hidden" name="carbsG" th:value="${mealTask.carbsG}">
+                        <input type="hidden" name="fatsG" th:value="${mealTask.fatsG}">
+                        <input type="hidden" name="date" th:value="${selectedDate}">
+
+                        <label class="task-confirm-label">
+                            <input type="checkbox" name="confirmed" value="true" required>
+                            <span>I confirm that I consumed this meal <em class="confirm-hint">(Self-reported confirmation)</em></span>
+                        </label>
+
+                        <div class="rec-action-row">
+                            <button type="submit" class="btn btn-primary btn-block">
+                                Complete Meal (+<span th:text="${mealTask.points}">10</span> pts)
+                            </button>
+                            <button type="button" class="btn btn-secondary btn-sm btn-block js-replace-meal-btn"
+                                    th:attr="data-meal-type=${mealTask.category},data-meal-name=${mealTask.title},data-date=${selectedDate}">
+                                <span class="material-symbols-outlined btn-icon" aria-hidden="true">swap_horiz</span>
+                                <span>Replace Meal</span>
+                            </button>
+                        </div>
+                    </form>
+                </article>
+            </div>
         </section>
 
         <!-- Log Meal Form + Daily Breakdown -->
@@ -214,10 +295,10 @@
                         <div class="history-item" th:each="meal : ${entry.value}">
                             <div class="history-main">
                                 <strong th:text="${meal.mealName}">Oatmeal</strong>
-                                <div class="text-muted text-sm"
+                                <div class="text-muted text-sm font-metric"
                                      th:text="${meal.calories + ' kcal • P ' + meal.proteinG + 'g • C ' + meal.carbsG + 'g • F ' + meal.fatsG + 'g'}">
                                     300 kcal
-                                </div>
+                                 </div>
                             </div>
                             <form th:action="@{/nutrition/{id}/delete(id=${meal.id}, date=${selectedDate})}" method="post"
                                   onsubmit="return confirm('Delete this meal entry?');">
@@ -227,56 +308,6 @@
                     </div>
                 </div>
             </article>
-        </section>
-
-        <!-- Today's Recommended Meals with One-Click Completion -->
-        <section class="page-stack" th:if="${todayTasks != null && !#lists.isEmpty(todayTasks.mealTasks)}">
-            <div class="panel-header" style="margin-bottom:0;">
-                <div>
-                    <h2>Today's Recommended Meals</h2>
-                    <p class="text-muted text-sm">
-                        One-click meal completion with automatic points awards. Confirm consumption to record calories &amp; macros.
-                    </p>
-                </div>
-                <div class="status-pill" th:text="${todayTasks.pointsEarnedToday + ' / ' + todayTasks.totalPossiblePointsToday + ' pts Today'}">
-                    0 / 65 pts Today
-                </div>
-            </div>
-
-            <div class="food-rec-grid">
-                <article class="card rec-card" th:each="mealTask : ${todayTasks.mealTasks}">
-                    <div class="rec-header">
-                        <span class="status-pill" th:text="${mealTask.category}">Breakfast</span>
-                        <span class="rec-meta" style="color: #FF7043; font-weight: 700;" th:text="'+' + ${mealTask.points} + ' pts'">+10 pts</span>
-                    </div>
-                    <h3 th:text="${mealTask.title}">Meal Name</h3>
-                    <div class="rec-calorie-note"
-                         th:text="${mealTask.calories + ' kcal • ' + mealTask.details}">
-                        350 kcal
-                    </div>
-
-                    <div th:if="${mealTask.completed}" class="task-completed-banner" style="display:flex; align-items:center; justify-content:center; gap:8px; padding:10px 12px; background: rgba(0,230,118,0.12); border:1px solid #00E676; border-radius:6px; color:#00E676; font-weight:700; margin-top:12px;">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="20 6 9 17 4 12"></polyline></svg>
-                        <span th:text="'Completed (+' + ${mealTask.pointsAwarded} + ' pts)'">Completed</span>
-                    </div>
-
-                    <form th:if="${!mealTask.completed}" th:action="@{/nutrition/complete-recommended}" method="post" style="margin-top:12px;">
-                        <input type="hidden" name="mealType" th:value="${mealTask.category}">
-                        <input type="hidden" name="mealName" th:value="${mealTask.title}">
-                        <input type="hidden" name="calories" th:value="${mealTask.calories}">
-                        <input type="hidden" name="date" th:value="${selectedDate}">
-
-                        <label style="display:flex; align-items:flex-start; gap:8px; font-size:12px; color:#8E9BAE; margin-bottom:10px; cursor:pointer;">
-                            <input type="checkbox" name="confirmed" value="true" required style="accent-color:#FF5722; margin-top:2px;">
-                            <span>I confirm that I consumed this meal <em style="font-size:11px; display:block; color:#6B7A90;">(Self-reported confirmation)</em></span>
-                        </label>
-
-                        <button type="submit" class="btn btn-primary btn-block" style="font-weight:700;">
-                            Complete Meal (+<span th:text="${mealTask.points}">10</span> pts)
-                        </button>
-                    </form>
-                </article>
-            </div>
         </section>
 
         <!-- Rule-Based Food Recommendations -->
@@ -303,7 +334,7 @@
                     </div>
                     <h3 th:text="${food.name}">Food Name</h3>
                     <p class="text-muted text-sm" th:text="${'Serving: ' + food.servingSize}">Serving</p>
-                    <div class="rec-calorie-note"
+                    <div class="rec-calorie-note font-metric"
                          th:text="${'~' + food.approxCalories + ' kcal • P ' + food.approxProteinG + 'g • C ' + food.approxCarbsG + 'g • F ' + food.approxFatsG + 'g'}">
                         ~300 kcal
                     </div>
@@ -339,7 +370,7 @@
                             <strong th:text="${h.mealName}">Meal</strong>
                             <span class="status-pill" th:text="${h.mealType}">Lunch</span>
                         </div>
-                        <div class="text-muted text-sm"
+                        <div class="text-muted text-sm font-metric"
                              th:text="${#temporals.format(h.loggedDate, 'MMM dd, yyyy') + ' • ' + h.calories + ' kcal • P ' + h.proteinG + 'g • C ' + h.carbsG + 'g • F ' + h.fatsG + 'g'}">
                             Date
                         </div>
@@ -354,5 +385,219 @@
 
     </div>
 </div>
+
+<!-- Native Dialog for Replace Meal (Phase 1) -->
+<dialog id="replaceMealDialog" class="ff-dialog" aria-labelledby="replaceMealTitle">
+    <div class="ff-dialog-header">
+        <div>
+            <span class="eyebrow-badge" id="replaceMealSlotBadge">Breakfast</span>
+            <h3 id="replaceMealTitle" style="margin:6px 0 4px;">Replace Recommended Meal</h3>
+            <p id="replaceMealSubtitle" class="text-muted text-sm" style="margin:0;">
+                Choose an alternative matched to your dietary profile, allergies, and remaining targets.
+            </p>
+        </div>
+        <button type="button" id="replaceMealCloseBtn" class="icon-btn" aria-label="Close replacement dialog">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+    </div>
+
+    <div id="replaceMealStatus" class="alert alert-info" hidden role="status"></div>
+
+    <form id="replaceMealForm" th:action="@{/nutrition/replace-recommended}" method="post" class="stack-form">
+        <input type="hidden" name="mealType" id="replaceFormMealType">
+        <input type="hidden" name="date" id="replaceFormDate">
+
+        <div id="replaceAlternativesList" class="replace-alt-list" role="radiogroup" aria-labelledby="replaceMealTitle"></div>
+
+        <p class="text-muted text-sm" style="margin:0;">
+            Replacing a meal updates your plan without awarding extra points. Confirm consumption on the card once eaten.
+        </p>
+
+        <div class="ff-dialog-actions">
+            <button type="button" id="replaceMealCancelBtn" class="btn btn-ghost">Cancel</button>
+            <button type="submit" id="replaceMealConfirmBtn" class="btn btn-primary" disabled>
+                Confirm Replacement
+            </button>
+        </div>
+    </form>
+</dialog>
+
+<!-- Native Dialog for AI Food Scan (Phase 2D) -->
+<dialog id="aiFoodScanDialog" class="ff-dialog ff-dialog-wide" aria-labelledby="aiFoodScanTitle">
+    <div class="ff-dialog-header">
+        <div>
+            <span class="eyebrow-badge">AI Nutrition Prototype</span>
+            <h3 id="aiFoodScanTitle" style="margin:6px 0 4px;">AI Food Scan &amp; Review</h3>
+            <p class="text-muted text-sm" style="margin:0;">
+                Upload or capture a food photo for local recognition. Predictions and nutrition values are estimates—review and correct before logging.
+            </p>
+        </div>
+        <button type="button" id="aiFoodScanCloseBtn" class="icon-btn" aria-label="Close AI Food Scan dialog">
+            <span class="material-symbols-outlined" aria-hidden="true">close</span>
+        </button>
+    </div>
+
+    <div class="stack-form">
+        <!-- Upload / Camera Controls -->
+        <input id="foodScanFileInput" type="file" accept="image/jpeg,image/png,image/webp" class="visually-hidden">
+
+        <div class="scan-upload-actions">
+            <button type="button" id="foodScanPickFileBtn" class="btn btn-secondary btn-sm">
+                <span class="material-symbols-outlined btn-icon" aria-hidden="true">upload_file</span>
+                <span>Choose Image</span>
+            </button>
+            <button type="button" id="foodScanTakePhotoBtn" class="btn btn-secondary btn-sm">
+                <span class="material-symbols-outlined btn-icon" aria-hidden="true">photo_camera</span>
+                <span>Use Camera</span>
+            </button>
+            <button type="button" id="foodScanClearBtn" class="btn btn-ghost btn-sm" hidden>
+                <span class="material-symbols-outlined btn-icon" aria-hidden="true">delete</span>
+                <span>Remove</span>
+            </button>
+        </div>
+
+        <p class="text-muted text-sm" style="margin:0;">
+            Supported: JPEG, PNG, WebP up to 5 MB. Photos are processed locally in memory and never stored permanently.
+        </p>
+
+        <!-- Live Camera Stage (getUserMedia) -->
+        <div id="foodScanCameraStage" class="scan-camera-box" hidden>
+            <video id="foodScanVideo" class="scan-camera-video" playsinline muted autoplay></video>
+            <div class="scan-upload-actions">
+                <button type="button" id="foodScanCaptureBtn" class="btn btn-primary btn-sm">
+                    <span class="material-symbols-outlined btn-icon" aria-hidden="true">camera</span>
+                    <span>Capture Photo</span>
+                </button>
+                <button type="button" id="foodScanSwitchCamBtn" class="btn btn-secondary btn-sm" hidden>
+                    <span class="material-symbols-outlined btn-icon" aria-hidden="true">cameraswitch</span>
+                    <span>Switch Camera</span>
+                </button>
+                <button type="button" id="foodScanCancelCamBtn" class="btn btn-ghost btn-sm">
+                    <span>Cancel Camera</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Image Preview -->
+        <div id="foodScanPreviewWrap" class="scan-preview-box" hidden>
+            <img id="foodScanPreviewImg" src="" alt="Selected food photo preview" class="scan-preview-img">
+            <div id="foodScanFileMeta" class="text-muted text-sm font-metric"></div>
+        </div>
+
+        <!-- Alerts & Loading -->
+        <div id="foodScanAlert" class="alert alert-danger" hidden role="alert"></div>
+        <div id="foodScanLoading" class="alert alert-info" hidden role="status">
+            Analyzing food photo locally... Please wait.
+        </div>
+
+        <button type="button" id="foodScanSubmitBtn" class="btn btn-primary btn-block" disabled>
+            <span class="material-symbols-outlined btn-icon" aria-hidden="true">document_scanner</span>
+            <span>Analyze Food Photo</span>
+        </button>
+
+        <!-- Prediction Candidates -->
+        <section id="foodScanPredictionsSection" class="scan-section" hidden aria-labelledby="scanPredictionsHeading">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <h4 id="scanPredictionsHeading" style="margin:0;">Recognition Candidates</h4>
+                <span id="foodScanModelBadge" class="status-pill">ONNX Local</span>
+            </div>
+
+            <div id="foodScanLowConfBanner" class="alert alert-info" hidden role="status">
+                Low prediction confidence. Please verify the dish or use manual catalog search below.
+            </div>
+
+            <div id="foodScanCandidatesList" class="replace-alt-list" role="radiogroup" aria-labelledby="scanPredictionsHeading"></div>
+            <p id="foodScanDisclaimer" class="text-muted text-sm" style="margin:0;"></p>
+        </section>
+
+        <!-- Manual Catalog Search & Correction -->
+        <section class="scan-section" aria-labelledby="scanSearchHeading">
+            <h4 id="scanSearchHeading" style="margin:0;">Manual Food Search &amp; Correction</h4>
+            <p class="text-muted text-sm" style="margin:0;">
+                Wrong prediction or missing dish? Search the local IFCT/USDA food catalog directly.
+            </p>
+            <div class="scan-search-row">
+                <label for="foodScanSearchInput" class="visually-hidden">Search food catalog</label>
+                <input id="foodScanSearchInput" type="search" placeholder="e.g. roti, chapati, dal tadka, poha, oats...">
+                <button type="button" id="foodScanSearchBtn" class="btn btn-secondary btn-sm">Search</button>
+            </div>
+            <div id="foodScanSearchStatus" class="text-muted text-sm" hidden></div>
+            <div id="foodScanSearchResults" class="replace-alt-list"></div>
+        </section>
+
+        <!-- Serving Multiplier & Nutrition Review -->
+        <section id="foodScanReviewSection" class="scan-review-card" hidden aria-labelledby="scanReviewHeading">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <div>
+                    <span class="eyebrow-badge">Selected Estimate</span>
+                    <h4 id="scanReviewHeading" style="margin:4px 0 0;">Food Name</h4>
+                </div>
+                <span id="scanReviewSource" class="text-muted text-sm"></span>
+            </div>
+
+            <div class="scan-serving-controls">
+                <span class="text-sm" style="font-weight:600;">Serving Multiplier:</span>
+                <div class="scan-mult-group" role="group" aria-label="Serving size multiplier">
+                    <button type="button" class="btn btn-secondary btn-sm js-scan-mult" data-mult="0.5">0.5&times;</button>
+                    <button type="button" class="btn btn-primary btn-sm js-scan-mult" data-mult="1">1&times;</button>
+                    <button type="button" class="btn btn-secondary btn-sm js-scan-mult" data-mult="1.5">1.5&times;</button>
+                    <button type="button" class="btn btn-secondary btn-sm js-scan-mult" data-mult="2">2&times;</button>
+                </div>
+                <label for="foodScanCustomMult" class="visually-hidden">Custom serving multiplier</label>
+                <input id="foodScanCustomMult" type="number" step="0.25" min="0.25" max="10" value="1" class="scan-mult-input" aria-label="Custom serving multiplier">
+            </div>
+
+            <div id="scanReviewServingLabel" class="text-muted text-sm font-metric">1 serving</div>
+
+            <div class="scan-macro-grid">
+                <div class="scan-macro-cell">
+                    <span class="text-muted text-sm">Calories</span>
+                    <strong id="scanRevCalories" class="font-metric">0 kcal</strong>
+                </div>
+                <div class="scan-macro-cell">
+                    <span class="text-muted text-sm">Protein</span>
+                    <strong id="scanRevProtein" class="font-metric">0 g</strong>
+                </div>
+                <div class="scan-macro-cell">
+                    <span class="text-muted text-sm">Carbs</span>
+                    <strong id="scanRevCarbs" class="font-metric">0 g</strong>
+                </div>
+                <div class="scan-macro-cell">
+                    <span class="text-muted text-sm">Fats</span>
+                    <strong id="scanRevFats" class="font-metric">0 g</strong>
+                </div>
+            </div>
+
+            <p class="text-muted text-sm" style="margin:0;">
+                Logging a scanned meal records it in your nutrition history and updates daily macros. Scanning does not award daily task points.
+            </p>
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label for="foodScanMealType">Meal Category</label>
+                    <select id="foodScanMealType">
+                        <option th:each="cat : ${mealCategories}" th:value="${cat}" th:text="${cat}"></option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label for="foodScanLoggedDate">Logged Date</label>
+                    <input id="foodScanLoggedDate" type="date" th:value="${selectedDate}">
+                </div>
+            </div>
+
+            <div id="foodScanConfirmAlert" class="alert alert-danger" hidden role="alert"></div>
+            <div id="foodScanConfirmSuccess" class="alert alert-success" hidden role="status"></div>
+
+            <div class="ff-dialog-actions">
+                <a href="#logMealSection" id="foodScanManualLogLink" class="btn btn-secondary btn-sm">Use Manual Log a Meal</a>
+                <button type="button" id="foodScanConfirmBtn" class="btn btn-primary btn-sm" disabled>
+                    Confirm &amp; Log Meal
+                </button>
+            </div>
+        </section>
+    </div>
+</dialog>
+
+<script th:src="@{/js/nutrition-scan.js}" defer></script>
 </body>
 </html>

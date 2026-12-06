@@ -5,14 +5,18 @@ import com.flexfit.backend.dto.response.FoodRecommendationDto;
 import com.flexfit.backend.dto.response.NutritionLogDto;
 import com.flexfit.backend.dto.response.NutritionSummaryDto;
 import com.flexfit.backend.dto.response.NutritionTargetDto;
+import com.flexfit.backend.entity.DailyTaskCompletion;
 import com.flexfit.backend.entity.FitnessProfile;
 import com.flexfit.backend.entity.NutritionLog;
 import com.flexfit.backend.entity.User;
+import com.flexfit.backend.exception.InvalidRequestException;
 import com.flexfit.backend.exception.ResourceNotFoundException;
+import com.flexfit.backend.repository.DailyTaskCompletionRepository;
 import com.flexfit.backend.repository.FitnessProfileRepository;
 import com.flexfit.backend.repository.NutritionLogRepository;
 import com.flexfit.backend.repository.UserRepository;
 import com.flexfit.backend.repository.WorkoutLogRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -35,22 +39,56 @@ public class NutritionService {
     private final NutritionLogRepository nutritionLogRepository;
     private final WorkoutLogRepository workoutLogRepository;
     private final NutritionRecommendationEngine recommendationEngine;
+    private final ChallengeService challengeService;
+    private final DailyTaskCompletionRepository dailyTaskCompletionRepository;
 
     public NutritionService(UserRepository userRepository,
                             FitnessProfileRepository fitnessProfileRepository,
                             NutritionLogRepository nutritionLogRepository,
                             WorkoutLogRepository workoutLogRepository,
                             NutritionRecommendationEngine recommendationEngine) {
+        this(userRepository, fitnessProfileRepository, nutritionLogRepository, workoutLogRepository,
+                recommendationEngine, null, null);
+    }
+
+    public NutritionService(UserRepository userRepository,
+                            FitnessProfileRepository fitnessProfileRepository,
+                            NutritionLogRepository nutritionLogRepository,
+                            WorkoutLogRepository workoutLogRepository,
+                            NutritionRecommendationEngine recommendationEngine,
+                            ChallengeService challengeService) {
+        this(userRepository, fitnessProfileRepository, nutritionLogRepository, workoutLogRepository,
+                recommendationEngine, challengeService, null);
+    }
+
+    @Autowired
+    public NutritionService(UserRepository userRepository,
+                            FitnessProfileRepository fitnessProfileRepository,
+                            NutritionLogRepository nutritionLogRepository,
+                            WorkoutLogRepository workoutLogRepository,
+                            NutritionRecommendationEngine recommendationEngine,
+                            ChallengeService challengeService,
+                            DailyTaskCompletionRepository dailyTaskCompletionRepository) {
         this.userRepository = userRepository;
         this.fitnessProfileRepository = fitnessProfileRepository;
         this.nutritionLogRepository = nutritionLogRepository;
         this.workoutLogRepository = workoutLogRepository;
         this.recommendationEngine = recommendationEngine;
+        this.challengeService = challengeService;
+        this.dailyTaskCompletionRepository = dailyTaskCompletionRepository;
     }
 
     @Transactional
     public NutritionLogDto logMeal(String username, NutritionLogRequest request) {
         User user = findUser(username);
+        LocalDate today = LocalDate.now();
+        LocalDate targetDate = request.getLoggedDate() != null ? request.getLoggedDate() : today;
+        if (targetDate.isAfter(today)) {
+            throw new InvalidRequestException("Logged date cannot be in the future.");
+        }
+        if (targetDate.isBefore(today.minusDays(365))) {
+            throw new InvalidRequestException("Logged date cannot be more than 365 days in the past.");
+        }
 
         NutritionLog log = new NutritionLog();
         log.setUser(user);
@@ -60,9 +98,12 @@ public class NutritionService {
         log.setProteinG(request.getProteinG().setScale(2, RoundingMode.HALF_UP));
         log.setCarbsG(request.getCarbsG().setScale(2, RoundingMode.HALF_UP));
         log.setFatsG(request.getFatsG().setScale(2, RoundingMode.HALF_UP));
-        log.setLoggedDate(request.getLoggedDate() != null ? request.getLoggedDate() : LocalDate.now());
+        log.setLoggedDate(targetDate);
 
         NutritionLog saved = nutritionLogRepository.save(log);
+        if (challengeService != null) {
+            challengeService.syncProgressForUser(user.getId());
+        }
         return mapToDto(saved);
     }
 
@@ -71,18 +112,43 @@ public class NutritionService {
         User user = findUser(username);
         NutritionLog log = nutritionLogRepository.findByIdAndUserId(mealId, user.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Nutrition log not found"));
+
+        // Clear dangling reference_id while preserving awarded points and uk_user_date_task
+        if (dailyTaskCompletionRepository != null) {
+            List<DailyTaskCompletion> refs = dailyTaskCompletionRepository
+                    .findByUserIdAndTaskTypeNotAndReferenceId(user.getId(), "WORKOUT", mealId);
+            for (DailyTaskCompletion completion : refs) {
+                completion.setReferenceId(null);
+            }
+            if (!refs.isEmpty()) {
+                dailyTaskCompletionRepository.saveAll(refs);
+            }
+        }
+
         nutritionLogRepository.delete(log);
     }
 
     @Transactional(readOnly = true)
     public NutritionSummaryDto getDailySummary(String username, LocalDate date) {
-        LocalDate targetDate = date != null ? date : LocalDate.now();
         User user = findUser(username);
         FitnessProfile profile = fitnessProfileRepository.findByUserId(user.getId()).orElse(null);
+        return getDailySummary(user, profile, date, null);
+    }
 
-        LocalDateTime weekAgo = LocalDate.now().minusDays(6).atStartOfDay();
-        LocalDateTime nowEnd = LocalDate.now().plusDays(1).atStartOfDay().minusNanos(1);
-        long recentWorkouts = workoutLogRepository.countByUserIdAndCompletedAtBetween(user.getId(), weekAgo, nowEnd);
+    @Transactional(readOnly = true)
+    public NutritionSummaryDto getDailySummary(User user,
+                                               FitnessProfile profile,
+                                               LocalDate date,
+                                               Long precomputedRecentWorkouts) {
+        LocalDate targetDate = date != null ? date : LocalDate.now();
+        long recentWorkouts;
+        if (precomputedRecentWorkouts != null) {
+            recentWorkouts = precomputedRecentWorkouts;
+        } else {
+            LocalDateTime weekAgo = LocalDate.now().minusDays(6).atStartOfDay();
+            LocalDateTime nowEnd = LocalDate.now().plusDays(1).atStartOfDay().minusNanos(1);
+            recentWorkouts = workoutLogRepository.countByUserIdAndCompletedAtBetween(user.getId(), weekAgo, nowEnd);
+        }
 
         NutritionTargetDto targets = recommendationEngine.calculateTargets(profile, recentWorkouts);
         List<NutritionLog> dayLogs = nutritionLogRepository
@@ -149,6 +215,11 @@ public class NutritionService {
     @Transactional(readOnly = true)
     public List<NutritionLogDto> getNutritionHistory(String username, LocalDate filterDate) {
         User user = findUser(username);
+        return getNutritionHistory(user, filterDate);
+    }
+
+    @Transactional(readOnly = true)
+    public List<NutritionLogDto> getNutritionHistory(User user, LocalDate filterDate) {
         List<NutritionLog> logs = (filterDate != null)
                 ? nutritionLogRepository.findByUserIdAndLoggedDateOrderByCreatedAtDesc(user.getId(), filterDate)
                 : nutritionLogRepository.findByUserIdOrderByLoggedDateDescCreatedAtDesc(user.getId());
@@ -159,7 +230,11 @@ public class NutritionService {
     public List<FoodRecommendationDto> getFoodRecommendations(String username, LocalDate date) {
         User user = findUser(username);
         FitnessProfile profile = fitnessProfileRepository.findByUserId(user.getId()).orElse(null);
-        NutritionSummaryDto summary = getDailySummary(username, date);
+        NutritionSummaryDto summary = getDailySummary(user, profile, date, null);
+        return getFoodRecommendations(profile, summary);
+    }
+
+    public List<FoodRecommendationDto> getFoodRecommendations(FitnessProfile profile, NutritionSummaryDto summary) {
         int remainingCal = summary.getTarget().isCalculable() ? summary.getRemainingCalories() : 500;
         BigDecimal remainingProtein = summary.getTarget().isCalculable()
                 ? summary.getRemainingProteinG()
