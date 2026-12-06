@@ -9,6 +9,9 @@ public class TaskItemDto {
     private String category;
     private String details;
     private int calories;
+    private int proteinG;
+    private int carbsG;
+    private int fatsG;
     private int points;
     private boolean completed;
     private int pointsAwarded;
@@ -71,6 +74,30 @@ public class TaskItemDto {
 
     public void setCalories(int calories) {
         this.calories = calories;
+    }
+
+    public int getProteinG() {
+        return proteinG;
+    }
+
+    public void setProteinG(int proteinG) {
+        this.proteinG = proteinG;
+    }
+
+    public int getCarbsG() {
+        return carbsG;
+    }
+
+    public void setCarbsG(int carbsG) {
+        this.carbsG = carbsG;
+    }
+
+    public int getFatsG() {
+        return fatsG;
+    }
+
+    public void setFatsG(int fatsG) {
+        this.fatsG = fatsG;
     }
 
     public int getPoints() {
