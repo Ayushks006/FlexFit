@@ -141,13 +141,13 @@ Double-click `start_all.bat` in the project root. It checks `http://localhost:80
 
 ## Screenshots
 
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/09a50add-6de5-4526-aa2b-24d7170763de" />
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/d4183de2-5473-40c5-b5cb-b75cf06bc049" />
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/df70b818-b76d-456b-b5c4-e3e77a75d64a" />
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/aaab6382-5db2-441e-80ed-cfa64af0ee78" />
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/b9679d5a-c305-40f4-b445-ae90b251b0bd" />
-<img width="1920" height="1080" alt="image" src="https://github.com/user-attachments/assets/e707d9b2-aaab-4be9-be55-af104e4f88ba" />
-
+<img width="1513" height="732" alt="image" src="https://github.com/user-attachments/assets/f2575067-9c07-4dbf-92a0-4f284e956c03" />
+<img width="1518" height="734" alt="image" src="https://github.com/user-attachments/assets/182500b0-ca41-4480-8395-ce0ab2a6f262" />
+<img width="1510" height="734" alt="image" src="https://github.com/user-attachments/assets/b615cc09-a0d6-47f9-b555-873513d0e3ed" />
+<img width="1515" height="734" alt="image" src="https://github.com/user-attachments/assets/3a54b5ac-1d0d-4ab1-817d-dc7703e7209d" />
+<img width="1520" height="734" alt="image" src="https://github.com/user-attachments/assets/2ed929d5-7818-4267-a052-fb028d3fd0f8" />
+<img width="1519" height="733" alt="image" src="https://github.com/user-attachments/assets/1952395d-4ff8-4d49-8f05-cd616e78adaa" />
+<img width="1514" height="733" alt="image" src="https://github.com/user-attachments/assets/f03a3297-0cc1-499a-8088-3ae5f17b3034" />
 
 ---
 
