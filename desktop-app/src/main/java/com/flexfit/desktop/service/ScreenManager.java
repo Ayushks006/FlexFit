@@ -1,9 +1,12 @@
 package com.flexfit.desktop.service;
 
+import com.flexfit.desktop.controller.DashboardController;
 import javafx.animation.FadeTransition;
+import javafx.application.Platform;
 import javafx.fxml.FXMLLoader;
 import javafx.scene.Parent;
 import javafx.scene.Scene;
+import javafx.scene.control.Alert;
 import javafx.scene.paint.Color;
 import javafx.stage.Stage;
 import javafx.util.Duration;
@@ -16,6 +19,7 @@ public class ScreenManager {
 
     private Stage primaryStage;
     private Scene mainScene;
+    private Object activeController;
 
     private ScreenManager() {
     }
@@ -30,8 +34,13 @@ public class ScreenManager {
 
     public void switchScreen(String fxmlPath, String title) {
         try {
+            if (activeController instanceof DashboardController dc) {
+                dc.dispose();
+            }
+
             FXMLLoader loader = new FXMLLoader(getClass().getResource(fxmlPath));
             Parent root = loader.load();
+            activeController = loader.getController();
 
             if (mainScene == null) {
                 mainScene = new Scene(root, 1120, 800);
@@ -53,8 +62,19 @@ public class ScreenManager {
             primaryStage.show();
         } catch (IOException e) {
             System.err.println("Failed to load view [" + fxmlPath + "]: " + e.getMessage());
-            e.printStackTrace();
+            showLoadError(title != null ? title : fxmlPath, e);
         }
+    }
+
+    public static void showLoadError(String viewName, Exception e) {
+        System.err.println("Failed to load view [" + viewName + "]: " + (e != null ? e.getMessage() : "unknown error"));
+        Platform.runLater(() -> {
+            Alert alert = new Alert(Alert.AlertType.ERROR);
+            alert.setTitle("FlexFit — View Error");
+            alert.setHeaderText("Unable to open " + viewName);
+            alert.setContentText("A screen component failed to load. Please try again or restart the application.");
+            alert.showAndWait();
+        });
     }
 
     public void showWelcome() {

@@ -83,12 +83,17 @@ public class ProfileController {
 
         FitnessProfileModel p = session.getProfile();
         if (p != null) {
-            ageGenderLabel.setText(p.getAge() + " yrs • " + p.getGender());
-            locationLabel.setText(p.getDistrict() + ", " + p.getState());
+            String ageText = p.getAge() != null ? p.getAge() + " yrs" : "--";
+            String genderText = p.getGender() != null && !p.getGender().isBlank() ? p.getGender() : "--";
+            ageGenderLabel.setText(ageText + " • " + genderText);
 
-            heightLabel.setText(p.getHeightCm() + " cm");
-            currentWeightLabel.setText(p.getCurrentWeightKg() + " kg");
-            targetWeightLabel.setText(p.getTargetWeightKg() + " kg");
+            String districtText = p.getDistrict() != null && !p.getDistrict().isBlank() ? p.getDistrict() : "--";
+            String stateText = p.getState() != null && !p.getState().isBlank() ? p.getState() : "--";
+            locationLabel.setText(districtText + ", " + stateText);
+
+            heightLabel.setText(p.getHeightCm() != null ? p.getHeightCm() + " cm" : "--");
+            currentWeightLabel.setText(p.getCurrentWeightKg() != null ? p.getCurrentWeightKg() + " kg" : "--");
+            targetWeightLabel.setText(p.getTargetWeightKg() != null ? p.getTargetWeightKg() + " kg" : "--");
             bmiLabel.setText(p.getBmi() != null ? p.getBmi().toString() : "--");
 
             fitnessGoalLabel.setText(p.getFitnessGoal() != null ? p.getFitnessGoal() : "--");
@@ -101,7 +106,7 @@ public class ProfileController {
                 equipmentLabel.setText("None");
             }
 
-            durationLabel.setText(p.getPreferredWorkoutDurationMin() + " min");
+            durationLabel.setText(p.getPreferredWorkoutDurationMin() != null ? p.getPreferredWorkoutDurationMin() + " min" : "--");
             dietLabel.setText(p.getDietPreference() != null ? p.getDietPreference() : "--");
 
             allergiesLabel.setText(p.getFoodAllergies() != null ? p.getFoodAllergies() : "None");

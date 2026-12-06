@@ -94,7 +94,8 @@ public class EditProfileController {
     private ProgressIndicator loadingIndicator;
 
     private DashboardController parentDashboard;
-    private final BackendClient backendClient = new BackendClient();
+    private final BackendClient backendClient = BackendClient.getSharedInstance();
+    private java.util.concurrent.CompletableFuture<FitnessProfileModel> activeSaveFuture;
 
     public void setParentDashboard(DashboardController dashboard) {
         this.parentDashboard = dashboard;
@@ -180,6 +181,16 @@ public class EditProfileController {
             return;
         }
 
+        if (genderComboBox.getValue() == null
+                || fitnessGoalComboBox.getValue() == null
+                || experienceLevelComboBox.getValue() == null
+                || workoutLocationComboBox.getValue() == null
+                || durationComboBox.getValue() == null
+                || dietPreferenceComboBox.getValue() == null) {
+            showError("Please select all required profile options before saving.");
+            return;
+        }
+
         FitnessProfileModel model = new FitnessProfileModel();
         model.setAge(ageSpinner.getValue());
         model.setGender(genderComboBox.getValue());
@@ -215,9 +226,16 @@ public class EditProfileController {
         }
 
         setLoading(true);
+        if (activeSaveFuture != null && !activeSaveFuture.isDone()) {
+            activeSaveFuture.cancel(true);
+        }
 
-        backendClient.updateProfileAsync(token, model)
-                .thenAccept(updatedProfile -> Platform.runLater(() -> {
+        java.util.concurrent.CompletableFuture<FitnessProfileModel> future = backendClient.updateProfileAsync(token, model);
+        activeSaveFuture = future;
+        future.thenAccept(updatedProfile -> Platform.runLater(() -> {
+                    if (future.isCancelled() || saveButton.getScene() == null || activeSaveFuture != future) {
+                        return;
+                    }
                     setLoading(false);
                     SessionManager.getInstance().updateProfile(updatedProfile);
                     if (parentDashboard != null) {
@@ -226,9 +244,13 @@ public class EditProfileController {
                 }))
                 .exceptionally(throwable -> {
                     Platform.runLater(() -> {
+                        if (future.isCancelled() || saveButton.getScene() == null || activeSaveFuture != future) {
+                            return;
+                        }
                         setLoading(false);
-                        String msg = throwable.getCause() != null ? throwable.getCause().getMessage() : throwable.getMessage();
-                        showError(msg != null ? msg : "Failed to save profile changes.");
+                        Throwable cause = throwable.getCause() != null ? throwable.getCause() : throwable;
+                        String msg = cause.getMessage();
+                        showError(msg != null && !msg.isBlank() ? msg : "Failed to save profile changes.");
                     });
                     return null;
                 });
@@ -236,6 +258,10 @@ public class EditProfileController {
 
     @FXML
     private void handleCancel() {
+        if (activeSaveFuture != null && !activeSaveFuture.isDone()) {
+            activeSaveFuture.cancel(true);
+        }
+        activeSaveFuture = null;
         if (parentDashboard != null) {
             parentDashboard.loadMyProfileView();
         }

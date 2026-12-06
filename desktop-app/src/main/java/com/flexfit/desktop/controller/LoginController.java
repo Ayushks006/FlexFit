@@ -36,7 +36,8 @@ public class LoginController {
     @FXML
     private Label errorLabel;
 
-    private final BackendClient backendClient = new BackendClient();
+    private final BackendClient backendClient = BackendClient.getSharedInstance();
+    private java.util.concurrent.CompletableFuture<UserSession> activeLoginFuture;
 
     @FXML
     public void initialize() {
@@ -67,18 +68,27 @@ public class LoginController {
 
         hideError();
         setLoading(true);
+        cancelPendingRequest();
 
-        backendClient.loginAsync(usernameOrEmail, password)
-                .thenAccept(userSession -> Platform.runLater(() -> {
+        java.util.concurrent.CompletableFuture<UserSession> future = backendClient.loginAsync(usernameOrEmail, password);
+        activeLoginFuture = future;
+        future.thenAccept(userSession -> Platform.runLater(() -> {
+                    if (future.isCancelled() || signInButton.getScene() == null || activeLoginFuture != future) {
+                        return;
+                    }
                     setLoading(false);
                     SessionManager.getInstance().startSession(userSession);
                     ScreenManager.getInstance().showDashboard();
                 }))
                 .exceptionally(throwable -> {
                     Platform.runLater(() -> {
+                        if (future.isCancelled() || signInButton.getScene() == null || activeLoginFuture != future) {
+                            return;
+                        }
                         setLoading(false);
-                        String msg = throwable.getCause() != null ? throwable.getCause().getMessage() : throwable.getMessage();
-                        showError(msg != null ? msg : "Login failed. Please verify credentials and backend connectivity.");
+                        Throwable cause = throwable.getCause() != null ? throwable.getCause() : throwable;
+                        String msg = cause.getMessage();
+                        showError(msg != null && !msg.isBlank() ? msg : "Login failed. Please verify credentials and backend connectivity.");
                     });
                     return null;
                 });
@@ -86,12 +96,21 @@ public class LoginController {
 
     @FXML
     private void handleNavigateRegister() {
+        cancelPendingRequest();
         ScreenManager.getInstance().showRegistration();
     }
 
     @FXML
     private void handleNavigateBack() {
+        cancelPendingRequest();
         ScreenManager.getInstance().showWelcome();
+    }
+
+    private void cancelPendingRequest() {
+        if (activeLoginFuture != null && !activeLoginFuture.isDone()) {
+            activeLoginFuture.cancel(true);
+        }
+        activeLoginFuture = null;
     }
 
     private void showError(String message) {

@@ -14,6 +14,8 @@ spring:
     show-sql: false
 
 flexfit:
+  ml-service:
+    url: http://127.0.0.1:18999
   jwt:
     secret: test_jwt_secret_key_that_is_at_least_256_bits_long_for_unit_tests
     expiration-ms: 3600000

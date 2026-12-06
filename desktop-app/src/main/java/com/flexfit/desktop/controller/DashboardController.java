@@ -85,15 +85,25 @@ public class DashboardController {
     @FXML
     private Button navSettingsBtn;
 
-    private final BackendClient backendClient = new BackendClient();
+    private final BackendClient backendClient = BackendClient.getSharedInstance();
+    private final java.util.function.Consumer<UserSession> sessionListener =
+            session -> Platform.runLater(this::updateDashboardMetrics);
 
     @FXML
     public void initialize() {
-        SessionManager.getInstance().addSessionListener(session -> Platform.runLater(this::updateDashboardMetrics));
+        SessionManager.getInstance().addSessionListener(sessionListener);
         updateDashboardMetrics();
     }
 
+    public void dispose() {
+        SessionManager.getInstance().removeSessionListener(sessionListener);
+    }
+
     private void updateDashboardMetrics() {
+        if (welcomeLabel != null && welcomeLabel.getScene() == null && SessionManager.getInstance().getSession() == null) {
+            dispose();
+            return;
+        }
         UserSession session = SessionManager.getInstance().getSession();
         if (session == null) return;
 
@@ -212,10 +222,10 @@ public class DashboardController {
 
     @FXML
     public void handleLogout() {
-        backendClient.logoutAsync().whenComplete((res, err) -> Platform.runLater(() -> {
-            SessionManager.getInstance().clearSession();
-            ScreenManager.getInstance().showLogin();
-        }));
+        dispose();
+        SessionManager.getInstance().clearSession();
+        ScreenManager.getInstance().showLogin();
+        backendClient.logoutAsync();
     }
 
     public void loadMyProfileView() {
@@ -226,7 +236,7 @@ public class DashboardController {
             controller.setParentDashboard(this);
             contentArea.getChildren().setAll(node);
         } catch (IOException e) {
-            e.printStackTrace();
+            ScreenManager.showLoadError("My Profile", e);
         }
     }
 
@@ -238,7 +248,7 @@ public class DashboardController {
             controller.setParentDashboard(this);
             contentArea.getChildren().setAll(node);
         } catch (IOException e) {
-            e.printStackTrace();
+            ScreenManager.showLoadError("Edit Profile", e);
         }
     }
 
@@ -248,7 +258,7 @@ public class DashboardController {
             Node node = loader.load();
             contentArea.getChildren().setAll(node);
         } catch (IOException e) {
-            e.printStackTrace();
+            ScreenManager.showLoadError("Settings", e);
         }
     }
 
@@ -260,7 +270,7 @@ public class DashboardController {
             controller.setModuleInfo(title, phase, description);
             contentArea.getChildren().setAll(node);
         } catch (IOException e) {
-            e.printStackTrace();
+            ScreenManager.showLoadError(title, e);
         }
     }
 

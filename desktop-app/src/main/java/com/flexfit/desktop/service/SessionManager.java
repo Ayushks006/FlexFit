@@ -21,20 +21,30 @@ public class SessionManager {
         return INSTANCE;
     }
 
-    public synchronized void startSession(UserSession session) {
-        this.currentSession = session;
+    public void startSession(UserSession session) {
+        synchronized (this) {
+            this.currentSession = session;
+        }
         notifyListeners();
     }
 
-    public synchronized void updateProfile(FitnessProfileModel updatedProfile) {
-        if (this.currentSession != null) {
-            this.currentSession.setProfile(updatedProfile);
+    public void updateProfile(FitnessProfileModel updatedProfile) {
+        boolean updated = false;
+        synchronized (this) {
+            if (this.currentSession != null) {
+                this.currentSession.setProfile(updatedProfile);
+                updated = true;
+            }
+        }
+        if (updated) {
             notifyListeners();
         }
     }
 
-    public synchronized void clearSession() {
-        this.currentSession = null;
+    public void clearSession() {
+        synchronized (this) {
+            this.currentSession = null;
+        }
         notifyListeners();
     }
 
@@ -51,7 +61,9 @@ public class SessionManager {
     }
 
     public synchronized void addSessionListener(Consumer<UserSession> listener) {
-        sessionListeners.add(listener);
+        if (listener != null && !sessionListeners.contains(listener)) {
+            sessionListeners.add(listener);
+        }
     }
 
     public synchronized void removeSessionListener(Consumer<UserSession> listener) {
@@ -59,9 +71,15 @@ public class SessionManager {
     }
 
     private void notifyListeners() {
-        for (Consumer<UserSession> listener : sessionListeners) {
+        List<Consumer<UserSession>> snapshot;
+        UserSession sessionSnapshot;
+        synchronized (this) {
+            snapshot = List.copyOf(sessionListeners);
+            sessionSnapshot = currentSession;
+        }
+        for (Consumer<UserSession> listener : snapshot) {
             try {
-                listener.accept(currentSession);
+                listener.accept(sessionSnapshot);
             } catch (Exception e) {
                 e.printStackTrace();
             }

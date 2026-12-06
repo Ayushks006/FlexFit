@@ -4,8 +4,18 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.flexfit.backend.dto.request.LoginRequest;
 import com.flexfit.backend.entity.Challenge;
+import com.flexfit.backend.entity.User;
 import com.flexfit.backend.repository.ChallengeRepository;
+import com.flexfit.backend.repository.DailyBonusTaskRepository;
+import com.flexfit.backend.repository.DailyMealReplacementRepository;
+import com.flexfit.backend.repository.DailyTaskCompletionRepository;
+import com.flexfit.backend.repository.FitnessProfileRepository;
+import com.flexfit.backend.repository.NutritionLogRepository;
+import com.flexfit.backend.repository.UserChallengeRepository;
+import com.flexfit.backend.repository.UserRepository;
+import com.flexfit.backend.repository.WorkoutLogRepository;
 import jakarta.servlet.http.Cookie;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,15 +23,21 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -38,6 +54,59 @@ class WebApplicationIntegrationTest {
 
     @Autowired
     private ChallengeRepository challengeRepository;
+
+    @Autowired
+    private UserRepository userRepository;
+
+    @Autowired
+    private FitnessProfileRepository fitnessProfileRepository;
+
+    @Autowired
+    private WorkoutLogRepository workoutLogRepository;
+
+    @Autowired
+    private NutritionLogRepository nutritionLogRepository;
+
+    @Autowired
+    private UserChallengeRepository userChallengeRepository;
+
+    @Autowired
+    private DailyTaskCompletionRepository dailyTaskCompletionRepository;
+
+    @Autowired
+    private DailyBonusTaskRepository dailyBonusTaskRepository;
+
+    @Autowired
+    private DailyMealReplacementRepository dailyMealReplacementRepository;
+
+    private Long createdChallengeId;
+
+    @AfterEach
+    void tearDown() {
+        for (String uname : new String[]{"webathlete", "secondathlete"}) {
+            userRepository.findByUsername(uname).ifPresent(u -> {
+                Long uid = u.getId();
+                dailyMealReplacementRepository.deleteAll(
+                        dailyMealReplacementRepository.findByUserIdAndReplacementDate(uid, java.time.LocalDate.now()));
+                dailyBonusTaskRepository.deleteAll(
+                        dailyBonusTaskRepository.findByUserIdAndTaskDateOrderByIdAsc(uid, java.time.LocalDate.now()));
+                dailyTaskCompletionRepository.deleteAll(
+                        dailyTaskCompletionRepository.findByUserIdAndTaskDate(uid, java.time.LocalDate.now()));
+                userChallengeRepository.deleteAll(
+                        userChallengeRepository.findByUserIdOrderByJoinedAtDesc(uid));
+                nutritionLogRepository.deleteAll(
+                        nutritionLogRepository.findByUserIdOrderByLoggedDateDescCreatedAtDesc(uid));
+                workoutLogRepository.deleteAll(
+                        workoutLogRepository.findByUserIdOrderByCompletedAtDesc(uid));
+                fitnessProfileRepository.findByUserId(uid).ifPresent(fitnessProfileRepository::delete);
+                userRepository.deleteById(uid);
+            });
+        }
+        if (createdChallengeId != null) {
+            challengeRepository.deleteById(createdChallengeId);
+            createdChallengeId = null;
+        }
+    }
 
     @Test
     @DisplayName("Public web pages render with expected content and CSRF protection")
@@ -325,6 +394,7 @@ class WebApplicationIntegrationTest {
         testChallenge.setPointsReward(200);
         testChallenge.setActive(true);
         Challenge savedChallenge = challengeRepository.saveAndFlush(testChallenge);
+        createdChallengeId = savedChallenge.getId();
 
         mockMvc.perform(get("/challenges").cookie(reloginCookie))
                 .andExpect(status().isOk())
@@ -371,6 +441,292 @@ class WebApplicationIntegrationTest {
         mockMvc.perform(get("/dashboard").cookie(reloginCookie))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("200 pts")));
+
+        // Active Workout page & completion flow (including duplicate completion prevention)
+        mockMvc.perform(get("/workouts/active"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrlPattern("**/login"));
+
+        mockMvc.perform(get("/workouts/active").cookie(reloginCookie))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Verification Mode")))
+                .andExpect(content().string(containsString("Self-reported")))
+                .andExpect(content().string(containsString("Device-assisted")))
+                .andExpect(content().string(containsString("AI Camera")))
+                .andExpect(content().string(containsString("_csrf")));
+
+        // CSRF enforced on active workout completion
+        mockMvc.perform(post("/workouts/active/complete")
+                        .cookie(reloginCookie)
+                        .param("title", "Active Squat Session")
+                        .param("workoutType", "Strength")
+                        .param("durationMin", "20"))
+                .andExpect(status().isForbidden());
+
+        // First completion awards exactly +20 points (ignores any arbitrary client points)
+        mockMvc.perform(post("/workouts/active/complete")
+                        .with(csrf())
+                        .cookie(reloginCookie)
+                        .header("Accept", "application/json")
+                        .param("title", "Active Squat Session")
+                        .param("workoutType", "Strength")
+                        .param("durationMin", "20")
+                        .param("verificationMethod", "AI-verified")
+                        .param("verificationSummary", "AI-verified: 2"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.duplicate").value(false))
+                .andExpect(jsonPath("$.data.pointsAwarded").value(20));
+
+        // Second completion on the same day prevents duplicate points
+        mockMvc.perform(post("/workouts/active/complete")
+                        .with(csrf())
+                        .cookie(reloginCookie)
+                        .header("Accept", "application/json")
+                        .param("title", "Active Squat Session")
+                        .param("workoutType", "Strength")
+                        .param("durationMin", "20")
+                        .param("verificationMethod", "Self-reported"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.duplicate").value(true))
+                .andExpect(jsonPath("$.data.pointsAwarded").value(0));
+
+        // Phase 1 Nutrition: Replace Meal & Complete Meal macro propagation + CSRF/Auth checks
+        mockMvc.perform(get("/nutrition/alternatives").param("mealType", "Breakfast"))
+                .andExpect(status().is3xxRedirection());
+
+        mockMvc.perform(post("/nutrition/replace-recommended")
+                        .cookie(reloginCookie)
+                        .param("mealType", "Breakfast")
+                        .param("mealName", "Besan Chilla & Mint Chutney"))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(get("/nutrition/alternatives")
+                        .cookie(reloginCookie)
+                        .param("mealType", "Breakfast"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isArray());
+
+        // Replace Breakfast without creating nutrition logs or awarding points
+        mockMvc.perform(post("/nutrition/replace-recommended")
+                        .with(csrf())
+                        .cookie(reloginCookie)
+                        .param("mealType", "Breakfast")
+                        .param("mealName", "Besan Chilla & Mint Chutney"))
+                .andExpect(status().is3xxRedirection());
+
+        // Verify replacement persists on /nutrition page and macros are rendered in Complete Meal form
+        mockMvc.perform(get("/nutrition").cookie(reloginCookie))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Besan Chilla &amp; Mint Chutney")));
+
+        // Complete replaced Breakfast with full macros (calories + proteinG + carbsG + fatsG)
+        mockMvc.perform(post("/nutrition/complete-recommended")
+                        .with(csrf())
+                        .cookie(reloginCookie)
+                        .param("mealType", "Breakfast")
+                        .param("mealName", "Besan Chilla & Mint Chutney")
+                        .param("calories", "240")
+                        .param("proteinG", "14")
+                        .param("carbsG", "28")
+                        .param("fatsG", "7")
+                        .param("confirmed", "true"))
+                .andExpect(status().is3xxRedirection());
+
+        // Verify daily summary reflects propagated macros (cumulative with Protein Oats Bowl: 410 + 240 = 650 kcal)
+        mockMvc.perform(get("/api/v1/nutrition/summary")
+                        .header("Authorization", "Bearer " + bearerToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.caloriesConsumed").value(650))
+                .andExpect(jsonPath("$.data.proteinConsumedG").value(38.5))
+                .andExpect(jsonPath("$.data.carbsConsumedG").value(80.0))
+                .andExpect(jsonPath("$.data.fatsConsumedG").value(16.5));
+
+        // Duplicate Breakfast completion via API awards 0 additional points
+        mockMvc.perform(post("/api/v1/nutrition/complete-recommended")
+                        .header("Authorization", "Bearer " + bearerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"mealType\":\"Breakfast\",\"mealName\":\"Besan Chilla & Mint Chutney\",\"calories\":240,\"proteinG\":14,\"carbsG\":28,\"fatsG\":7,\"confirmed\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.duplicate").value(true))
+                .andExpect(jsonPath("$.data.pointsAwarded").value(0));
+
+        // Independent slot replacement + update existing replacement + user isolation
+        mockMvc.perform(post("/nutrition/replace-recommended")
+                        .with(csrf())
+                        .cookie(reloginCookie)
+                        .param("mealType", "Lunch")
+                        .param("mealName", "Moong Dal & Brown Rice"))
+                .andExpect(status().is3xxRedirection());
+
+        mockMvc.perform(post("/nutrition/replace-recommended")
+                        .with(csrf())
+                        .cookie(reloginCookie)
+                        .param("mealType", "Lunch")
+                        .param("mealName", "Spiced Chickpea (Chana) Salad"))
+                .andExpect(status().is3xxRedirection());
+
+        mockMvc.perform(get("/nutrition").cookie(reloginCookie))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("data-meal-type=\"Lunch\" data-meal-name=\"Spiced Chickpea (Chana) Salad\"")));
+
+        // Register a second user and confirm they do NOT see webathlete's Lunch replacement
+        MvcResult secondReg = mockMvc.perform(post("/register")
+                        .with(csrf())
+                        .param("fullName", "Second Athlete")
+                        .param("username", "secondathlete")
+                        .param("email", "second@flexfit.test")
+                        .param("password", "StrongPass123!")
+                        .param("confirmPassword", "StrongPass123!")
+                        .param("age", "25")
+                        .param("gender", "Female")
+                        .param("district", "Central")
+                        .param("state", "Metro")
+                        .param("heightCm", "165.0")
+                        .param("currentWeightKg", "60.0")
+                        .param("targetWeightKg", "58.0")
+                        .param("fitnessGoal", "General fitness")
+                        .param("experienceLevel", "Beginner")
+                        .param("workoutLocation", "Home")
+                        .param("availableEquipment", "None")
+                        .param("preferredWorkoutDurationMin", "30")
+                        .param("dietPreference", "Vegetarian"))
+                .andExpect(status().is3xxRedirection())
+                .andReturn();
+        Cookie secondCookie = extractCookie(secondReg.getResponse().getHeader(HttpHeaders.SET_COOKIE), "FLEXFIT_TOKEN");
+        assertThat(secondCookie).isNotNull();
+
+        mockMvc.perform(get("/nutrition").cookie(secondCookie))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(containsString("data-meal-type=\"Lunch\" data-meal-name=\"Spiced Chickpea (Chana) Salad\""))));
+
+        // Phase 2C: POST /nutrition/scan auth, CSRF, zero DB writes, zero points awarded
+        BufferedImage scanImg = new BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB);
+        ByteArrayOutputStream scanBaos = new ByteArrayOutputStream();
+        ImageIO.write(scanImg, "jpg", scanBaos);
+        MockMultipartFile validJpg = new MockMultipartFile("image", "meal.jpg", "image/jpeg", scanBaos.toByteArray());
+
+        // Unauthenticated scan redirects to /login
+        mockMvc.perform(multipart("/nutrition/scan").file(validJpg).with(csrf()))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrlPattern("**/login"));
+
+        // Missing CSRF returns 403 Forbidden
+        mockMvc.perform(multipart("/nutrition/scan").file(validJpg).cookie(secondCookie))
+                .andExpect(status().isForbidden());
+
+        // Authenticated + CSRF scan returns controlled JSON fallback (ML offline in test) with 0 DB writes & 0 points
+        mockMvc.perform(multipart("/nutrition/scan").file(validJpg).with(csrf()).cookie(secondCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.mlServiceAvailable").value(false))
+                .andExpect(jsonPath("$.data.candidates").isArray());
+
+        // Verify 0 meals logged and 0 points awarded to secondathlete after scan
+        mockMvc.perform(get("/api/v1/nutrition/summary")
+                        .cookie(secondCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.mealsLoggedCount").value(0));
+
+        mockMvc.perform(get("/api/v1/daily-tasks/today")
+                        .cookie(secondCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pointsEarnedToday").value(0));
+
+        // Phase 2D: Nutrition page renders AI Food Scan UI, CSRF meta tags, and food catalog search works
+        mockMvc.perform(get("/nutrition").cookie(secondCookie))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("id=\"openAiFoodScanBtn\"")))
+                .andExpect(content().string(containsString("id=\"aiFoodScanDialog\"")))
+                .andExpect(content().string(containsString("nutrition-scan.js")))
+                .andExpect(content().string(containsString("name=\"_csrf\"")));
+
+        mockMvc.perform(get("/nutrition/foods/search").param("q", "phulka"))
+                .andExpect(status().is3xxRedirection());
+
+        mockMvc.perform(get("/nutrition/foods/search").param("q", "phulka").cookie(secondCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data[0].foodId").value("roti_chapati"))
+                .andExpect(jsonPath("$.data[0].name").value("Roti / Chapati"))
+                .andExpect(jsonPath("$.data[0].calories").isNumber());
+
+        // Phase 2E: Scanned meal confirmation, CSRF/Auth, duplicate prevention, zero points, no planned-meal completion
+        String confirmPayload = """
+                {"foodId":"roti_chapati","mealType":"Snacks","servingMultiplier":2,"submissionId":"e2e-sub-1"}
+                """;
+
+        mockMvc.perform(post("/nutrition/scan/confirm")
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(confirmPayload))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(redirectedUrlPattern("**/login"));
+
+        mockMvc.perform(post("/nutrition/scan/confirm")
+                        .cookie(secondCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(confirmPayload))
+                .andExpect(status().isForbidden());
+
+        // Invalid meal category rejected with 400
+        mockMvc.perform(post("/nutrition/scan/confirm")
+                        .with(csrf())
+                        .cookie(secondCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"foodId\":\"roti_chapati\",\"mealType\":\"InvalidSlot\",\"servingMultiplier\":1}"))
+                .andExpect(status().isBadRequest());
+
+        // Confirm valid 2x Roti / Chapati (172 kcal) for secondathlete
+        mockMvc.perform(post("/nutrition/scan/confirm")
+                        .with(csrf())
+                        .cookie(secondCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(confirmPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.duplicate").value(false))
+                .andExpect(jsonPath("$.data.log.calories").value(172))
+                .andExpect(jsonPath("$.data.log.mealType").value("Snacks"));
+
+        // Duplicate submission returns duplicate=true without creating a second log
+        mockMvc.perform(post("/nutrition/scan/confirm")
+                        .with(csrf())
+                        .cookie(secondCookie)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(confirmPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.duplicate").value(true));
+
+        // Daily summary reflects exactly 1 logged meal (172 kcal), 0 points awarded, and Snacks task still pending
+        mockMvc.perform(get("/api/v1/nutrition/summary").cookie(secondCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.mealsLoggedCount").value(1))
+                .andExpect(jsonPath("$.data.caloriesConsumed").value(172));
+
+        mockMvc.perform(get("/api/v1/daily-tasks/today").cookie(secondCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pointsEarnedToday").value(0))
+                .andExpect(jsonPath("$.data.mealTasks[3].completed").value(false));
+
+        // User isolation: webathlete's nutrition summary does not include secondathlete's 172 kcal log
+        mockMvc.perform(get("/api/v1/nutrition/summary").cookie(reloginCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.caloriesConsumed").value(650));
+
+        // Existing planned-meal completion still awards +5 points for Snacks
+        mockMvc.perform(post("/nutrition/complete-recommended")
+                        .with(csrf())
+                        .cookie(secondCookie)
+                        .param("mealType", "Snacks")
+                        .param("mealName", "Spiced Chickpea (Chana) Salad")
+                        .param("calories", "290")
+                        .param("proteinG", "14")
+                        .param("carbsG", "44")
+                        .param("fatsG", "6")
+                        .param("confirmed", "true"))
+                .andExpect(status().is3xxRedirection());
+
+        mockMvc.perform(get("/api/v1/daily-tasks/today").cookie(secondCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pointsEarnedToday").value(5))
+                .andExpect(jsonPath("$.data.mealTasks[3].completed").value(true));
     }
 
     private Cookie extractCookie(String setCookieHeader, String name) {

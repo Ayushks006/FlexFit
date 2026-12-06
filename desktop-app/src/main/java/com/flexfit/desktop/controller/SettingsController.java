@@ -22,7 +22,7 @@ public class SettingsController {
     @FXML
     private Label backendUrlLabel;
 
-    private final BackendClient backendClient = new BackendClient();
+    private final BackendClient backendClient = BackendClient.getSharedInstance();
 
     @FXML
     public void initialize() {
@@ -37,9 +37,8 @@ public class SettingsController {
 
     @FXML
     private void handleLogout() {
-        backendClient.logoutAsync().whenComplete((res, err) -> Platform.runLater(() -> {
-            SessionManager.getInstance().clearSession();
-            ScreenManager.getInstance().showLogin();
-        }));
+        SessionManager.getInstance().clearSession();
+        ScreenManager.getInstance().showLogin();
+        backendClient.logoutAsync();
     }
 }

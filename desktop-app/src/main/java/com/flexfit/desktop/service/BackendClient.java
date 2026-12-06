@@ -17,6 +17,8 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
  * Asynchronous REST Client for communicating with the FlexFit Spring Boot Backend.
@@ -24,22 +26,84 @@ import java.util.concurrent.CompletableFuture;
  */
 public class BackendClient {
 
+    private static volatile BackendClient sharedInstance;
+    private static ExecutorService sharedExecutor;
+
     private final String baseUrl;
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
+
+    public static synchronized BackendClient getSharedInstance() {
+        if (sharedInstance == null) {
+            sharedExecutor = Executors.newFixedThreadPool(2, r -> {
+                Thread t = new Thread(r, "flexfit-http-worker");
+                t.setDaemon(true);
+                return t;
+            });
+            sharedInstance = new BackendClient(resolveBaseUrl(), sharedExecutor);
+        }
+        return sharedInstance;
+    }
+
+    public static synchronized void shutdownShared() {
+        if (sharedExecutor != null) {
+            sharedExecutor.shutdownNow();
+            sharedExecutor = null;
+        }
+        sharedInstance = null;
+    }
 
     public BackendClient() {
         this(resolveBaseUrl());
     }
 
     public BackendClient(String baseUrl) {
-        this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
-        this.httpClient = HttpClient.newBuilder()
+        this(baseUrl, null);
+    }
+
+    private BackendClient(String baseUrl, ExecutorService executor) {
+        this.baseUrl = validateAndNormalizeBaseUrl(baseUrl);
+        HttpClient.Builder builder = HttpClient.newBuilder()
                 .version(HttpClient.Version.HTTP_2)
-                .connectTimeout(Duration.ofSeconds(4))
-                .build();
+                .connectTimeout(Duration.ofSeconds(4));
+        if (executor != null) {
+            builder.executor(executor);
+        }
+        this.httpClient = builder.build();
         this.objectMapper = new ObjectMapper();
         this.objectMapper.registerModule(new JavaTimeModule());
+    }
+
+    public static String validateAndNormalizeBaseUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isBlank()) {
+            throw new IllegalArgumentException("Backend URL must not be blank.");
+        }
+        String trimmed = rawUrl.trim();
+        URI uri;
+        try {
+            uri = URI.create(trimmed);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Invalid BACKEND_URL format: " + trimmed, ex);
+        }
+
+        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase() : "";
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase() : "";
+        if (host.isBlank()) {
+            throw new IllegalArgumentException("BACKEND_URL must include a valid host: " + trimmed);
+        }
+
+        boolean isLocalhost = "localhost".equals(host) || "127.0.0.1".equals(host) || "::1".equals(host) || "[::1]".equals(host);
+        if ("https".equals(scheme)) {
+            return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
+        }
+        if ("http".equals(scheme)) {
+            if (!isLocalhost) {
+                throw new IllegalArgumentException(
+                        "Remote BACKEND_URL must use HTTPS (HTTP is only permitted for localhost and 127.0.0.1): " + host);
+            }
+            return trimmed.endsWith("/") ? trimmed.substring(0, trimmed.length() - 1) : trimmed;
+        }
+        throw new IllegalArgumentException("BACKEND_URL must use http (localhost only) or https scheme: " + trimmed);
     }
 
     private static String resolveBaseUrl() {

@@ -5,6 +5,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+
 import static org.junit.jupiter.api.Assertions.*;
 
 class JwtTokenProviderTest {
@@ -39,18 +43,22 @@ class JwtTokenProviderTest {
     }
 
     @Test
-    @DisplayName("validateToken returns false for expired token")
+    @DisplayName("validateToken returns false deterministically once Clock passes token expiration")
     void testExpiredTokenRejection() {
-        // Create token provider with 1 millisecond expiration
-        JwtTokenProvider shortLivedProvider = new JwtTokenProvider(secret, 1L);
-        String token = shortLivedProvider.generateToken("member1", 101L, "ROLE_USER");
+        Instant issuedAt = Instant.parse("2026-01-01T12:00:00Z");
+        Clock issueClock = Clock.fixed(issuedAt, ZoneOffset.UTC);
+        JwtTokenProvider issuer = new JwtTokenProvider(secret, 60_000L, issueClock);
+        String token = issuer.generateToken("member1", 101L, "ROLE_USER");
 
-        try {
-            Thread.sleep(10);
-        } catch (InterruptedException ignored) {
-        }
+        // Just before expiration (+59s): still valid
+        JwtTokenProvider beforeExpiry = new JwtTokenProvider(
+                secret, 60_000L, Clock.fixed(issuedAt.plusSeconds(59), ZoneOffset.UTC));
+        assertTrue(beforeExpiry.validateToken(token));
 
-        assertFalse(shortLivedProvider.validateToken(token));
+        // After expiration (+61s): deterministically rejected without Thread.sleep
+        JwtTokenProvider afterExpiry = new JwtTokenProvider(
+                secret, 60_000L, Clock.fixed(issuedAt.plusSeconds(61), ZoneOffset.UTC));
+        assertFalse(afterExpiry.validateToken(token));
     }
 
     @Test

@@ -73,9 +73,11 @@ public class WelcomeController {
 
     private final BackendClient backendClient;
     private final ObjectMapper prettyPrinter;
+    private java.util.concurrent.CompletableFuture<Long> activePingFuture;
+    private java.util.concurrent.CompletableFuture<com.flexfit.desktop.model.BackendHealth> activeHealthFuture;
 
     public WelcomeController() {
-        this.backendClient = new BackendClient();
+        this.backendClient = BackendClient.getSharedInstance();
         this.prettyPrinter = new ObjectMapper();
         this.prettyPrinter.enable(SerializationFeature.INDENT_OUTPUT);
     }
@@ -93,12 +95,25 @@ public class WelcomeController {
 
     @FXML
     private void handleNavigateLogin() {
+        cancelPendingChecks();
         ScreenManager.getInstance().showLogin();
     }
 
     @FXML
     private void handleNavigateRegister() {
+        cancelPendingChecks();
         ScreenManager.getInstance().showRegistration();
+    }
+
+    private void cancelPendingChecks() {
+        if (activePingFuture != null && !activePingFuture.isDone()) {
+            activePingFuture.cancel(true);
+        }
+        if (activeHealthFuture != null && !activeHealthFuture.isDone()) {
+            activeHealthFuture.cancel(true);
+        }
+        activePingFuture = null;
+        activeHealthFuture = null;
     }
 
     private void runEntranceAnimations() {
@@ -127,9 +142,16 @@ public class WelcomeController {
     @FXML
     private void handlePingBackend() {
         setCheckingState("PINGING BACKEND...");
+        if (activePingFuture != null && !activePingFuture.isDone()) {
+            activePingFuture.cancel(true);
+        }
 
-        backendClient.pingAsync()
-                .thenAccept(latencyMs -> Platform.runLater(() -> {
+        java.util.concurrent.CompletableFuture<Long> future = backendClient.pingAsync();
+        activePingFuture = future;
+        future.thenAccept(latencyMs -> Platform.runLater(() -> {
+                    if (future.isCancelled() || endpointLabel.getScene() == null || activePingFuture != future) {
+                        return;
+                    }
                     setOnlineState();
                     latencyLabel.setText("Latency: " + latencyMs + " ms");
                     diagnosticConsole.setText(String.format(
@@ -142,13 +164,20 @@ public class WelcomeController {
                 }))
                 .exceptionally(throwable -> {
                     Platform.runLater(() -> {
+                        if (future.isCancelled() || endpointLabel.getScene() == null || activePingFuture != future) {
+                            return;
+                        }
                         setOfflineState();
                         latencyLabel.setText("Latency: Timeout / Down");
+                        Throwable cause = throwable.getCause() != null ? throwable.getCause() : throwable;
+                        String detail = cause.getMessage() != null && !cause.getMessage().isBlank()
+                                ? cause.getMessage()
+                                : cause.getClass().getSimpleName();
                         diagnosticConsole.setText(String.format(
                                 "[%s] BACKEND OFFLINE:\nTarget: %s\nDetails: %s\n\nTo start backend:\n  cd backend\n  ../mvnw spring-boot:run",
                                 java.time.LocalTime.now().withNano(0),
                                 backendClient.getBaseUrl(),
-                                throwable.getMessage()
+                                detail
                         ));
                     });
                     return null;
@@ -158,9 +187,16 @@ public class WelcomeController {
     @FXML
     private void handleCheckHealth() {
         setCheckingState("FETCHING HEALTH DATA...");
+        if (activeHealthFuture != null && !activeHealthFuture.isDone()) {
+            activeHealthFuture.cancel(true);
+        }
 
-        backendClient.checkHealthAsync()
-                .thenAccept(health -> Platform.runLater(() -> {
+        java.util.concurrent.CompletableFuture<com.flexfit.desktop.model.BackendHealth> future = backendClient.checkHealthAsync();
+        activeHealthFuture = future;
+        future.thenAccept(health -> Platform.runLater(() -> {
+                    if (future.isCancelled() || endpointLabel.getScene() == null || activeHealthFuture != future) {
+                        return;
+                    }
                     setOnlineState();
                     try {
                         String formattedJson = prettyPrinter.writeValueAsString(health);
@@ -178,11 +214,18 @@ public class WelcomeController {
                 }))
                 .exceptionally(throwable -> {
                     Platform.runLater(() -> {
+                        if (future.isCancelled() || endpointLabel.getScene() == null || activeHealthFuture != future) {
+                            return;
+                        }
                         setOfflineState();
+                        Throwable cause = throwable.getCause() != null ? throwable.getCause() : throwable;
+                        String detail = cause.getMessage() != null && !cause.getMessage().isBlank()
+                                ? cause.getMessage()
+                                : cause.getClass().getSimpleName();
                         diagnosticConsole.setText(String.format(
                                 "[%s] ERROR FETCHING DIAGNOSTICS:\n%s",
                                 java.time.LocalTime.now().withNano(0),
-                                throwable.getMessage()
+                                detail
                         ));
                     });
                     return null;

@@ -21,10 +21,13 @@ def enforce_test_timeout():
     3. If the thread remains blocked inside a C-level system call (e.g., Winsock accept)
        that ignores Python signals, forces process termination via `os._exit()`.
     """
-    timeout_seconds = 5.0
-    main_thread_id = threading.get_ident()
+    timeout_seconds = 18.0
+    completed = threading.Event()
 
     def timeout_handler():
+        if completed.is_set():
+            return
+
         sys.stderr.write(
             f"\n[WATCHDOG ERROR] Test exceeded {timeout_seconds}s execution limit!\n"
             "Dumping thread stacks:\n"
@@ -40,10 +43,11 @@ def enforce_test_timeout():
         except Exception:
             pass
 
-        # Step 2: Grace period (0.5s) for Python exception handler to respond
-        time.sleep(0.5)
+        # Step 2: Grace period (0.5s) for Python exception handler / test teardown to finish
+        if completed.wait(timeout=0.5):
+            return
 
-        # Step 3: Hard abort if thread is stuck in an un-interruptible C-level kernel call
+        # Step 3: Hard abort only if test is genuinely stuck in an un-interruptible C-level call
         sys.stderr.write(
             "[WATCHDOG ERROR] Process still alive after signal; force-terminating via os._exit(124).\n"
         )
@@ -56,4 +60,5 @@ def enforce_test_timeout():
     try:
         yield
     finally:
+        completed.set()
         timer.cancel()

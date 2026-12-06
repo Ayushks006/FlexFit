@@ -1,6 +1,8 @@
 package com.flexfit.desktop;
 
+import com.flexfit.desktop.service.BackendClient;
 import com.flexfit.desktop.service.ScreenManager;
+import com.flexfit.desktop.service.SessionManager;
 import javafx.application.Application;
 import javafx.stage.Stage;
 
@@ -23,6 +25,12 @@ public class FlexFitDesktopApp extends Application {
 
         ScreenManager.getInstance().init(primaryStage);
         ScreenManager.getInstance().showWelcome();
+    }
+
+    @Override
+    public void stop() {
+        SessionManager.getInstance().clearSession();
+        BackendClient.shutdownShared();
     }
 
     public static void main(String[] args) {

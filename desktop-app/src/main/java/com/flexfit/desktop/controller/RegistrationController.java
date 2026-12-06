@@ -160,7 +160,8 @@ public class RegistrationController {
     private int currentStep = 1;
     private final int totalSteps = 6;
     private final RegistrationData data = new RegistrationData();
-    private final BackendClient backendClient = new BackendClient();
+    private final BackendClient backendClient = BackendClient.getSharedInstance();
+    private java.util.concurrent.CompletableFuture<UserSession> activeRegisterFuture;
 
     @FXML
     public void initialize() {
@@ -356,18 +357,29 @@ public class RegistrationController {
 
     private void submitRegistration() {
         setLoading(true);
+        if (activeRegisterFuture != null && !activeRegisterFuture.isDone()) {
+            activeRegisterFuture.cancel(true);
+        }
 
-        backendClient.registerAsync(data)
-                .thenAccept(userSession -> Platform.runLater(() -> {
+        java.util.concurrent.CompletableFuture<UserSession> future = backendClient.registerAsync(data);
+        activeRegisterFuture = future;
+        future.thenAccept(userSession -> Platform.runLater(() -> {
+                    if (future.isCancelled() || nextButton.getScene() == null || activeRegisterFuture != future) {
+                        return;
+                    }
                     setLoading(false);
                     SessionManager.getInstance().startSession(userSession);
                     ScreenManager.getInstance().showRegistrationSuccess();
                 }))
                 .exceptionally(throwable -> {
                     Platform.runLater(() -> {
+                        if (future.isCancelled() || nextButton.getScene() == null || activeRegisterFuture != future) {
+                            return;
+                        }
                         setLoading(false);
-                        String msg = throwable.getCause() != null ? throwable.getCause().getMessage() : throwable.getMessage();
-                        showError(msg != null ? msg : "Registration failed. Please review your entries and try again.");
+                        Throwable cause = throwable.getCause() != null ? throwable.getCause() : throwable;
+                        String msg = cause.getMessage();
+                        showError(msg != null && !msg.isBlank() ? msg : "Registration failed. Please review your entries and try again.");
                     });
                     return null;
                 });
