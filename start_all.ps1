@@ -23,11 +23,14 @@ function Test-FlexFitHealth {
 }
 
 function Test-PortListening {
-    param([int]$Port)
+    param(
+        [string]$HostName = "127.0.0.1",
+        [int]$Port
+    )
     $client = New-Object System.Net.Sockets.TcpClient
     try {
-        $iar = $client.BeginConnect("127.0.0.1", $Port, $null, $null)
-        $connected = $iar.AsyncWaitHandle.WaitOne(400, $false)
+        $iar = $client.BeginConnect($HostName, $Port, $null, $null)
+        $connected = $iar.AsyncWaitHandle.WaitOne(500, $false)
         if ($connected -and $client.Connected) {
             $client.EndConnect($iar)
             return $true
@@ -38,6 +41,70 @@ function Test-PortListening {
     } finally {
         $client.Dispose()
     }
+}
+
+function Get-DotEnvMap {
+    param([string]$EnvPath)
+    $map = @{}
+    if (Test-Path -LiteralPath $EnvPath) {
+        Get-Content -LiteralPath $EnvPath | ForEach-Object {
+            $line = $_.Trim()
+            if ($line -and -not $line.StartsWith('#') -and $line.Contains('=')) {
+                $parts = $line.Split('=', 2)
+                $k = $parts[0].Trim()
+                $v = $parts[1].Trim()
+                if (($v.StartsWith('"') -and $v.EndsWith('"')) -or ($v.StartsWith("'") -and $v.EndsWith("'"))) {
+                    if ($v.Length -ge 2) {
+                        $v = $v.Substring(1, $v.Length - 2)
+                    }
+                }
+                if ($k -and -not [string]::IsNullOrEmpty($v)) {
+                    $map[$k] = $v
+                }
+            }
+        }
+    }
+    return $map
+}
+
+function Resolve-MySqlEndpoint {
+    param([hashtable]$DotEnv)
+    $dbUrl = if (-not [string]::IsNullOrWhiteSpace($env:DB_URL)) {
+        $env:DB_URL
+    } elseif (-not [string]::IsNullOrWhiteSpace($env:SPRING_DATASOURCE_URL)) {
+        $env:SPRING_DATASOURCE_URL
+    } elseif ($DotEnv.ContainsKey('DB_URL')) {
+        $DotEnv['DB_URL']
+    } elseif ($DotEnv.ContainsKey('SPRING_DATASOURCE_URL')) {
+        $DotEnv['SPRING_DATASOURCE_URL']
+    } else {
+        $null
+    }
+
+    if ($dbUrl -and $dbUrl -match 'jdbc:mysql://([^/:?#]+)(?::(\d+))?') {
+        $h = $matches[1]
+        $p = if ($matches[2]) { [int]$matches[2] } else { 3306 }
+        return @{ Host = $h; Port = $p }
+    }
+
+    $h = if (-not [string]::IsNullOrWhiteSpace($env:DB_HOST)) {
+        $env:DB_HOST
+    } elseif ($DotEnv.ContainsKey('DB_HOST')) {
+        $DotEnv['DB_HOST']
+    } else {
+        "127.0.0.1"
+    }
+
+    $pRaw = if (-not [string]::IsNullOrWhiteSpace($env:DB_PORT)) {
+        $env:DB_PORT
+    } elseif ($DotEnv.ContainsKey('DB_PORT')) {
+        $DotEnv['DB_PORT']
+    } else {
+        "3306"
+    }
+    $p = 3306
+    [void][int]::TryParse($pRaw, [ref]$p)
+    return @{ Host = $h; Port = $p }
 }
 
 function Open-FlexFitBrowser {
@@ -62,9 +129,20 @@ if (Test-FlexFitHealth -Url $HealthUrl) {
     exit 0
 }
 
-if (Test-PortListening -Port 8080) {
-    Write-Host "Port 8080 is already in use, but $HealthUrl did not report UP." -ForegroundColor Yellow
+$healthUri = [uri]$HealthUrl
+$backendPort = if ($healthUri.Port -gt 0) { $healthUri.Port } else { 8080 }
+
+if (Test-PortListening -HostName "127.0.0.1" -Port $backendPort) {
+    Write-Host "Port $backendPort is already in use, but $HealthUrl did not report UP." -ForegroundColor Yellow
     Write-Host "Will not terminate the existing process or launch a duplicate instance." -ForegroundColor Yellow
+    exit 1
+}
+
+$dotEnv = Get-DotEnvMap -EnvPath (Join-Path $ProjectRoot ".env")
+$mysqlEndpoint = Resolve-MySqlEndpoint -DotEnv $dotEnv
+if (-not (Test-PortListening -HostName $mysqlEndpoint.Host -Port $mysqlEndpoint.Port)) {
+    Write-Host "MySQL is not reachable at $($mysqlEndpoint.Host):$($mysqlEndpoint.Port)." -ForegroundColor Red
+    Write-Host "Please ensure the MySQL service is running before launching FlexFit." -ForegroundColor Yellow
     exit 1
 }
 
@@ -74,6 +152,7 @@ Write-Host "Please enter your MySQL password in the new backend window when prom
 
 $escapedRoot = $ProjectRoot.Replace("'", "''")
 $backendScript = @"
+`$ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath '$escapedRoot'
 Write-Host 'Starting FlexFit Spring Boot Backend...' -ForegroundColor Cyan
 
@@ -85,7 +164,12 @@ if (Test-Path -LiteralPath `$envFile) {
         if (`$line -and -not `$line.StartsWith('#') -and `$line.Contains('=')) {
             `$parts = `$line.Split('=', 2)
             `$k = `$parts[0].Trim()
-            `$v = `$parts[1].Trim().Trim('"').Trim("'")
+            `$v = `$parts[1].Trim()
+            if ((`$v.StartsWith('"') -and `$v.EndsWith('"')) -or (`$v.StartsWith("'") -and `$v.EndsWith("'"))) {
+                if (`$v.Length -ge 2) {
+                    `$v = `$v.Substring(1, `$v.Length - 2)
+                }
+            }
             if (`$k -and -not [string]::IsNullOrEmpty(`$v) -and -not (Test-Path "Env:`$k")) {
                 Set-Item -Path "Env:`$k" -Value `$v
             }
@@ -104,7 +188,12 @@ if ([string]::IsNullOrWhiteSpace(`$env:JWT_SECRET) -or ([System.Text.Encoding]::
     if ([string]::IsNullOrWhiteSpace(`$env:JWT_SECRET) -or ([System.Text.Encoding]::UTF8.GetByteCount(`$env:JWT_SECRET) -lt 32)) {
         New-Item -ItemType Directory -Force -Path `$secretDir | Out-Null
         `$bytes = New-Object byte[] 32
-        [System.Security.Cryptography.RandomNumberGenerator]::Fill(`$bytes)
+        `$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+        try {
+            `$rng.GetBytes(`$bytes)
+        } finally {
+            `$rng.Dispose()
+        }
         `$env:JWT_SECRET = [Convert]::ToBase64String(`$bytes)
         Set-Content -LiteralPath `$secretPath -Value `$env:JWT_SECRET -NoNewline
     }
@@ -123,8 +212,15 @@ if ([string]::IsNullOrWhiteSpace(`$env:DB_PASSWORD)) {
     }
 }
 
+`$exitCode = 0
 try {
     & '.\mvnw.cmd' -pl backend spring-boot:run
+    if (`$LASTEXITCODE -ne 0) {
+        `$exitCode = `$LASTEXITCODE
+    }
+} catch {
+    Write-Host "Backend startup error: `$(`$_.Exception.Message)" -ForegroundColor Red
+    `$exitCode = 1
 } finally {
     Remove-Item Env:DB_PASSWORD -ErrorAction SilentlyContinue
     if (`$createdJwtEnv) {
@@ -133,11 +229,14 @@ try {
     Write-Host ''
     Write-Host 'Temporary secrets cleared from process environment. Backend process has ended.' -ForegroundColor Yellow
 }
+if (`$exitCode -ne 0) {
+    exit `$exitCode
+}
 "@
 
 $encodedCommand = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($backendScript))
 $backendProc = Start-Process -FilePath "powershell.exe" `
-    -ArgumentList @("-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encodedCommand) `
+    -ArgumentList @("-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encodedCommand) `
     -WorkingDirectory $ProjectRoot `
     -PassThru
 

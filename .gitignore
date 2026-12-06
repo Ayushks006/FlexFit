@@ -81,3 +81,6 @@ credentials.json
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Large ML Model Binaries
+ml-service/models/**/*.onnx
