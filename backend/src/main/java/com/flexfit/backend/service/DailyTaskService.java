@@ -6,6 +6,7 @@ import com.flexfit.backend.dto.response.RecommendedWorkoutDto;
 import com.flexfit.backend.dto.response.TaskCompletionResultDto;
 import com.flexfit.backend.dto.response.TaskItemDto;
 import com.flexfit.backend.dto.response.TodayTasksSummaryDto;
+import com.flexfit.backend.entity.DailyMealReplacement;
 import com.flexfit.backend.entity.DailyTaskCompletion;
 import com.flexfit.backend.entity.FitnessProfile;
 import com.flexfit.backend.entity.NutritionLog;
@@ -13,14 +14,18 @@ import com.flexfit.backend.entity.User;
 import com.flexfit.backend.entity.WorkoutLog;
 import com.flexfit.backend.exception.InvalidRequestException;
 import com.flexfit.backend.exception.ResourceNotFoundException;
+import com.flexfit.backend.repository.DailyMealReplacementRepository;
 import com.flexfit.backend.repository.DailyTaskCompletionRepository;
 import com.flexfit.backend.repository.FitnessProfileRepository;
 import com.flexfit.backend.repository.NutritionLogRepository;
 import com.flexfit.backend.repository.UserChallengeRepository;
 import com.flexfit.backend.repository.UserRepository;
 import com.flexfit.backend.repository.WorkoutLogRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -31,6 +36,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 @Service
@@ -42,6 +48,20 @@ public class DailyTaskService {
     public static final int POINTS_DINNER = 15;
     public static final int POINTS_SNACKS = 5;
 
+    private static final int MAX_WORKOUT_TITLE_LENGTH = 120;
+    private static final int MIN_WORKOUT_DURATION_MIN = 1;
+    private static final int MAX_WORKOUT_DURATION_MIN = 360;
+    private static final Map<String, String> SUPPORTED_WORKOUT_TYPES = Map.of(
+            "strength", "Strength",
+            "cardio", "Cardio",
+            "hiit & conditioning", "HIIT & Conditioning",
+            "hiit", "HIIT",
+            "full body", "Full Body",
+            "mobility", "Mobility",
+            "flexibility", "Flexibility",
+            "core", "Core"
+    );
+
     private final UserRepository userRepository;
     private final FitnessProfileRepository fitnessProfileRepository;
     private final DailyTaskCompletionRepository dailyTaskCompletionRepository;
@@ -52,6 +72,9 @@ public class DailyTaskService {
     private final WorkoutRecommendationEngine workoutRecommendationEngine;
     private final NutritionRecommendationEngine nutritionRecommendationEngine;
     private final ChallengeService challengeService;
+    private final DailyMealReplacementRepository dailyMealReplacementRepository;
+    private final TransactionTemplate transactionTemplate;
+    private final Map<String, Object> userTaskLocks = new ConcurrentHashMap<>();
 
     public DailyTaskService(UserRepository userRepository,
                             FitnessProfileRepository fitnessProfileRepository,
@@ -63,6 +86,40 @@ public class DailyTaskService {
                             WorkoutRecommendationEngine workoutRecommendationEngine,
                             NutritionRecommendationEngine nutritionRecommendationEngine,
                             ChallengeService challengeService) {
+        this(userRepository, fitnessProfileRepository, dailyTaskCompletionRepository, workoutLogRepository,
+                nutritionLogRepository, userChallengeRepository, workoutService, workoutRecommendationEngine,
+                nutritionRecommendationEngine, challengeService, null, null);
+    }
+
+    public DailyTaskService(UserRepository userRepository,
+                            FitnessProfileRepository fitnessProfileRepository,
+                            DailyTaskCompletionRepository dailyTaskCompletionRepository,
+                            WorkoutLogRepository workoutLogRepository,
+                            NutritionLogRepository nutritionLogRepository,
+                            UserChallengeRepository userChallengeRepository,
+                            WorkoutService workoutService,
+                            WorkoutRecommendationEngine workoutRecommendationEngine,
+                            NutritionRecommendationEngine nutritionRecommendationEngine,
+                            ChallengeService challengeService,
+                            DailyMealReplacementRepository dailyMealReplacementRepository) {
+        this(userRepository, fitnessProfileRepository, dailyTaskCompletionRepository, workoutLogRepository,
+                nutritionLogRepository, userChallengeRepository, workoutService, workoutRecommendationEngine,
+                nutritionRecommendationEngine, challengeService, dailyMealReplacementRepository, null);
+    }
+
+    @Autowired
+    public DailyTaskService(UserRepository userRepository,
+                            FitnessProfileRepository fitnessProfileRepository,
+                            DailyTaskCompletionRepository dailyTaskCompletionRepository,
+                            WorkoutLogRepository workoutLogRepository,
+                            NutritionLogRepository nutritionLogRepository,
+                            UserChallengeRepository userChallengeRepository,
+                            WorkoutService workoutService,
+                            WorkoutRecommendationEngine workoutRecommendationEngine,
+                            NutritionRecommendationEngine nutritionRecommendationEngine,
+                            ChallengeService challengeService,
+                            DailyMealReplacementRepository dailyMealReplacementRepository,
+                            PlatformTransactionManager transactionManager) {
         this.userRepository = userRepository;
         this.fitnessProfileRepository = fitnessProfileRepository;
         this.dailyTaskCompletionRepository = dailyTaskCompletionRepository;
@@ -73,6 +130,8 @@ public class DailyTaskService {
         this.workoutRecommendationEngine = workoutRecommendationEngine;
         this.nutritionRecommendationEngine = nutritionRecommendationEngine;
         this.challengeService = challengeService;
+        this.dailyMealReplacementRepository = dailyMealReplacementRepository;
+        this.transactionTemplate = transactionManager != null ? new TransactionTemplate(transactionManager) : null;
     }
 
     public static int getPointsForMealType(String mealType) {
@@ -96,10 +155,68 @@ public class DailyTaskService {
         return "Breakfast";
     }
 
-    @Transactional
+    public static String normalizeVerificationMethod(String method) {
+        if (method == null || method.isBlank()) {
+            return "Self-reported";
+        }
+        String lower = method.trim().toLowerCase(Locale.ROOT);
+        if (lower.equals("ai-verified") || lower.equals("ai_verified")
+                || lower.equals("ai-camera") || lower.equals("ai-assisted")
+                || lower.equals("client-assisted (ai camera)") || lower.equals("ai")) {
+            return "Client-assisted (AI Camera)";
+        }
+        if (lower.equals("device-assisted") || lower.equals("device_assisted") || lower.equals("device")) {
+            return "Device-assisted";
+        }
+        return "Self-reported";
+    }
+
+    private String resolveStrictMealType(String mealType) {
+        if (mealType == null || mealType.isBlank()) {
+            throw new InvalidRequestException("Meal type is required (Breakfast, Lunch, Dinner, Snacks).");
+        }
+        return switch (mealType.trim().toLowerCase(Locale.ROOT)) {
+            case "breakfast" -> "Breakfast";
+            case "lunch" -> "Lunch";
+            case "dinner" -> "Dinner";
+            case "snacks", "snack" -> "Snacks";
+            default -> throw new InvalidRequestException("Meal type must be Breakfast, Lunch, Dinner, or Snacks.");
+        };
+    }
+
+    private String resolveValidWorkoutType(String workoutType) {
+        String canonical = SUPPORTED_WORKOUT_TYPES.get(workoutType.trim().toLowerCase(Locale.ROOT));
+        if (canonical == null) {
+            throw new InvalidRequestException("Unsupported workout category: " + workoutType);
+        }
+        return canonical;
+    }
+
     public TaskCompletionResultDto completeRecommendedWorkout(String username, String title,
                                                               String workoutType, Integer durationMin,
                                                               Integer caloriesBurned) {
+        return completeRecommendedWorkout(username, title, workoutType, durationMin, caloriesBurned, null, null);
+    }
+
+    public TaskCompletionResultDto completeRecommendedWorkout(String username, String title,
+                                                              String workoutType, Integer durationMin,
+                                                              Integer caloriesBurned, String verificationMethod,
+                                                              String verificationSummary) {
+        Object lock = userTaskLocks.computeIfAbsent(username, k -> new Object());
+        synchronized (lock) {
+            if (transactionTemplate != null) {
+                return transactionTemplate.execute(status -> doCompleteRecommendedWorkout(
+                        username, title, workoutType, durationMin, caloriesBurned, verificationMethod, verificationSummary));
+            }
+            return doCompleteRecommendedWorkout(
+                    username, title, workoutType, durationMin, caloriesBurned, verificationMethod, verificationSummary);
+        }
+    }
+
+    private TaskCompletionResultDto doCompleteRecommendedWorkout(String username, String title,
+                                                                 String workoutType, Integer durationMin,
+                                                                 Integer caloriesBurned, String verificationMethod,
+                                                                 String verificationSummary) {
         User user = findUser(username);
         LocalDate today = LocalDate.now();
 
@@ -118,11 +235,21 @@ public class DailyTaskService {
             );
         }
 
-        // 2. Resolve workout parameters from recommendations if not provided
+        // 2. Validate & resolve workout parameters
+        if (durationMin != null && (durationMin < MIN_WORKOUT_DURATION_MIN || durationMin > MAX_WORKOUT_DURATION_MIN)) {
+            throw new InvalidRequestException("Workout duration must be between 1 and 360 minutes.");
+        }
+
         FitnessProfile profile = fitnessProfileRepository.findByUserId(user.getId()).orElse(null);
         String finalTitle = title != null && !title.isBlank() ? title.trim() : null;
-        String finalType = workoutType != null && !workoutType.isBlank() ? workoutType.trim() : null;
-        int finalDuration = durationMin != null && durationMin > 0 ? durationMin : 45;
+        if (finalTitle != null && finalTitle.length() > MAX_WORKOUT_TITLE_LENGTH) {
+            throw new InvalidRequestException("Workout title must not exceed 120 characters.");
+        }
+
+        String finalType = workoutType != null && !workoutType.isBlank()
+                ? resolveValidWorkoutType(workoutType)
+                : null;
+        int finalDuration = durationMin != null ? durationMin : 45;
 
         if (finalTitle == null || finalType == null) {
             List<RecommendedWorkoutDto> recs = workoutService.getRecommendationsForUser(username);
@@ -130,22 +257,35 @@ public class DailyTaskService {
                 RecommendedWorkoutDto primary = recs.get(0);
                 if (finalTitle == null) finalTitle = primary.getName();
                 if (finalType == null) finalType = primary.getCategory();
-                if (durationMin == null || durationMin <= 0) finalDuration = primary.getEstimatedDurationMin();
+                if (durationMin == null) finalDuration = primary.getEstimatedDurationMin();
             } else {
                 if (finalTitle == null) finalTitle = "Daily Training Circuit";
                 if (finalType == null) finalType = "Full Body";
             }
         }
 
-        // 3. Calculate calories using existing logic
-        int finalCalories = caloriesBurned != null && caloriesBurned > 0
-                ? caloriesBurned
-                : workoutRecommendationEngine.estimateCalories(
-                        finalType,
-                        finalDuration,
-                        profile != null ? profile.getCurrentWeightKg() : BigDecimal.valueOf(70));
+        // 3. Always calculate calories server-side (never trust client-submitted caloriesBurned)
+        int finalCalories = workoutRecommendationEngine.estimateCalories(
+                finalType,
+                finalDuration,
+                profile != null ? profile.getCurrentWeightKg() : BigDecimal.valueOf(70));
 
         // 4. Record workout in workout_logs
+        String notes;
+        if (verificationMethod != null && !verificationMethod.isBlank()) {
+            String normalizedVerification = normalizeVerificationMethod(verificationMethod);
+            String cleanSummary = verificationSummary != null && !verificationSummary.isBlank()
+                    ? verificationSummary.trim().replaceAll("[\\r\\n]+", " ")
+                    : null;
+            if (cleanSummary != null && cleanSummary.length() > 300) {
+                cleanSummary = cleanSummary.substring(0, 300);
+            }
+            notes = "Completed via Active Workout • Verification: " + normalizedVerification
+                    + (cleanSummary != null ? " • " + cleanSummary : "");
+        } else {
+            notes = "Completed via One-Click Daily Task (+20 pts awarded)";
+        }
+
         WorkoutLog log = new WorkoutLog();
         log.setUser(user);
         log.setTitle(finalTitle);
@@ -153,7 +293,7 @@ public class DailyTaskService {
         log.setDurationMin(finalDuration);
         log.setCaloriesBurned(finalCalories);
         log.setCompletedAt(LocalDateTime.now());
-        log.setNotes("Completed via One-Click Daily Task (+20 pts awarded)");
+        log.setNotes(notes);
         WorkoutLog savedLog = workoutLogRepository.save(log);
 
         // 5. Record task completion and award points
@@ -178,8 +318,20 @@ public class DailyTaskService {
         );
     }
 
-    @Transactional
     public TaskCompletionResultDto completeRecommendedMeal(String username, MealCompletionRequest request) {
+        Object lock = userTaskLocks.computeIfAbsent(username, k -> new Object());
+        synchronized (lock) {
+            if (transactionTemplate != null) {
+                return transactionTemplate.execute(status -> doCompleteRecommendedMeal(username, request));
+            }
+            return doCompleteRecommendedMeal(username, request);
+        }
+    }
+
+    private TaskCompletionResultDto doCompleteRecommendedMeal(String username, MealCompletionRequest request) {
+        if (request == null) {
+            throw new InvalidRequestException("Meal completion request is required.");
+        }
         User user = findUser(username);
         LocalDate today = LocalDate.now();
 
@@ -187,7 +339,14 @@ public class DailyTaskService {
             throw new InvalidRequestException("Confirmation required: please confirm that you actually consumed this meal.");
         }
 
-        String normType = normalizeMealType(request.getMealType());
+        if (request.getCalories() == null || request.getCalories() < 0 || request.getCalories() > 5000) {
+            throw new InvalidRequestException("Calories must be between 0 and 5000.");
+        }
+        validateNonNegativeMacro(request.getProteinG(), "Protein", 500);
+        validateNonNegativeMacro(request.getCarbsG(), "Carbohydrates", 1000);
+        validateNonNegativeMacro(request.getFatsG(), "Fats", 500);
+
+        String normType = resolveStrictMealType(request.getMealType());
         int points = getPointsForMealType(normType);
 
         // 1. Duplicate check (Idempotent)
@@ -205,24 +364,40 @@ public class DailyTaskService {
             );
         }
 
-        // 2. Record meal in nutrition_logs
+        // 2. Resolve meal name, calories, and macros server-side from replacement or planned slot
+        FitnessProfile profile = fitnessProfileRepository.findByUserId(user.getId()).orElse(null);
+        FoodRecommendationDto resolvedMeal = resolveServerMealForSlot(user.getId(), profile, normType, today);
+
+        String serverMealName = resolvedMeal != null ? resolvedMeal.getName() : getDefaultMealName(normType);
+        if (serverMealName.length() > 120) {
+            serverMealName = serverMealName.substring(0, 120);
+        }
+        int serverCalories = resolvedMeal != null ? resolvedMeal.getApproxCalories() : getDefaultCalories(normType);
+        BigDecimal serverProtein = BigDecimal.valueOf(resolvedMeal != null ? resolvedMeal.getApproxProteinG() : 15)
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal serverCarbs = BigDecimal.valueOf(resolvedMeal != null ? resolvedMeal.getApproxCarbsG() : 40)
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal serverFats = BigDecimal.valueOf(resolvedMeal != null ? resolvedMeal.getApproxFatsG() : 10)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        // 3. Record meal in nutrition_logs
         NutritionLog log = new NutritionLog();
         log.setUser(user);
-        log.setMealName(request.getMealName().trim());
+        log.setMealName(serverMealName);
         log.setMealType(normType);
-        log.setCalories(request.getCalories() != null ? request.getCalories() : 0);
-        log.setProteinG(request.getProteinG() != null ? request.getProteinG().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO);
-        log.setCarbsG(request.getCarbsG() != null ? request.getCarbsG().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO);
-        log.setFatsG(request.getFatsG() != null ? request.getFatsG().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO);
+        log.setCalories(serverCalories);
+        log.setProteinG(serverProtein);
+        log.setCarbsG(serverCarbs);
+        log.setFatsG(serverFats);
         log.setLoggedDate(today);
         NutritionLog savedLog = nutritionLogRepository.save(log);
 
-        // 3. Record task completion and award points
+        // 4. Record task completion and award points
         DailyTaskCompletion completion = new DailyTaskCompletion(
-                user, today, normType.toUpperCase(), request.getMealName().trim(), points, savedLog.getId());
+                user, today, normType.toUpperCase(), serverMealName, points, savedLog.getId());
         dailyTaskCompletionRepository.save(completion);
 
-        // 4. Sync challenges
+        // 5. Sync challenges
         challengeService.syncProgressForUser(user.getId());
 
         long pointsToday = getPointsEarnedToday(user.getId(), today);
@@ -230,7 +405,7 @@ public class DailyTaskService {
 
         return new TaskCompletionResultDto(
                 normType,
-                request.getMealName().trim(),
+                serverMealName,
                 points,
                 false,
                 normType + " logged successfully! +" + points + " points awarded.",
@@ -239,9 +414,36 @@ public class DailyTaskService {
         );
     }
 
+    private void validateNonNegativeMacro(BigDecimal value, String label, int maxGrams) {
+        if (value == null) {
+            return;
+        }
+        if (value.compareTo(BigDecimal.ZERO) < 0 || value.compareTo(BigDecimal.valueOf(maxGrams)) > 0) {
+            throw new InvalidRequestException(label + " must be between 0 and " + maxGrams + " grams.");
+        }
+    }
+
+    private FoodRecommendationDto resolveServerMealForSlot(Long userId, FitnessProfile profile, String slot, LocalDate date) {
+        if (dailyMealReplacementRepository != null) {
+            Optional<DailyMealReplacement> override = dailyMealReplacementRepository
+                    .findByUserIdAndReplacementDateAndMealSlot(userId, date, slot.toUpperCase(Locale.ROOT));
+            if (override.isPresent()) {
+                return toFoodDto(override.get());
+            }
+        }
+        List<FoodRecommendationDto> foodRecs = nutritionRecommendationEngine.recommendFoods(profile, 2000, BigDecimal.valueOf(50));
+        return selectFoodForSlot(foodRecs, slot, profile);
+    }
+
     @Transactional(readOnly = true)
     public TodayTasksSummaryDto getTodayTasksSummary(String username) {
         User user = findUser(username);
+        FitnessProfile profile = fitnessProfileRepository.findByUserId(user.getId()).orElse(null);
+        return getTodayTasksSummary(user, profile);
+    }
+
+    @Transactional(readOnly = true)
+    public TodayTasksSummaryDto getTodayTasksSummary(User user, FitnessProfile profile) {
         LocalDate today = LocalDate.now();
 
         List<DailyTaskCompletion> completions = dailyTaskCompletionRepository.findByUserIdAndTaskDate(user.getId(), today);
@@ -251,7 +453,7 @@ public class DailyTaskService {
         TodayTasksSummaryDto summary = new TodayTasksSummaryDto();
 
         // 1. Recommended Workout Task
-        List<RecommendedWorkoutDto> recs = workoutService.getRecommendationsForUser(username);
+        List<RecommendedWorkoutDto> recs = workoutRecommendationEngine.recommend(profile);
         RecommendedWorkoutDto primaryWorkout = !recs.isEmpty() ? recs.get(0) : null;
         DailyTaskCompletion workoutDone = completionMap.get("WORKOUT");
 
@@ -277,23 +479,37 @@ public class DailyTaskService {
         summary.setWorkoutTask(workoutItem);
 
         // 2. Recommended Meals for Breakfast, Lunch, Dinner, Snacks
-        FitnessProfile profile = fitnessProfileRepository.findByUserId(user.getId()).orElse(null);
         List<FoodRecommendationDto> foodRecs = nutritionRecommendationEngine.recommendFoods(profile, 2000, BigDecimal.valueOf(50));
+
+        List<DailyMealReplacement> replacements = dailyMealReplacementRepository != null
+                ? dailyMealReplacementRepository.findByUserIdAndReplacementDate(user.getId(), today)
+                : List.of();
+        Map<String, FoodRecommendationDto> replacementMap = replacements.stream()
+                .collect(Collectors.toMap(
+                        r -> r.getMealSlot().toUpperCase(Locale.ROOT),
+                        this::toFoodDto,
+                        (a, b) -> a));
 
         List<TaskItemDto> mealTasks = new ArrayList<>();
         List<String> mealSlots = List.of("Breakfast", "Lunch", "Dinner", "Snacks");
 
         for (String slot : mealSlots) {
             DailyTaskCompletion mealDone = completionMap.get(slot.toUpperCase(Locale.ROOT));
-            FoodRecommendationDto defaultFood = selectFoodForSlot(foodRecs, slot, profile);
+            FoodRecommendationDto overriddenFood = replacementMap.get(slot.toUpperCase(Locale.ROOT));
+            FoodRecommendationDto defaultFood = overriddenFood != null
+                    ? overriddenFood
+                    : selectFoodForSlot(foodRecs, slot, profile);
             int slotPoints = getPointsForMealType(slot);
 
             String foodName = mealDone != null
                     ? mealDone.getTaskTitle()
                     : (defaultFood != null ? defaultFood.getName() : getDefaultMealName(slot));
             int calories = defaultFood != null ? defaultFood.getApproxCalories() : getDefaultCalories(slot);
+            int proteinG = defaultFood != null ? defaultFood.getApproxProteinG() : 15;
+            int carbsG = defaultFood != null ? defaultFood.getApproxCarbsG() : 40;
+            int fatsG = defaultFood != null ? defaultFood.getApproxFatsG() : 10;
             String macroDetails = defaultFood != null
-                    ? "P: " + defaultFood.getApproxProteinG() + "g | C: " + defaultFood.getApproxCarbsG() + "g | F: " + defaultFood.getApproxFatsG() + "g"
+                    ? "P: " + proteinG + "g | C: " + carbsG + "g | F: " + fatsG + "g"
                     : "Balanced meal option";
 
             TaskItemDto mealItem = new TaskItemDto(
@@ -307,6 +523,9 @@ public class DailyTaskService {
                     mealDone != null ? mealDone.getPointsAwarded() : 0,
                     mealDone != null ? mealDone.getCompletedAt() : null
             );
+            mealItem.setProteinG(proteinG);
+            mealItem.setCarbsG(carbsG);
+            mealItem.setFatsG(fatsG);
             mealTasks.add(mealItem);
         }
 
@@ -348,6 +567,119 @@ public class DailyTaskService {
         return dailyTaskCompletionRepository.existsByUserIdAndTaskDateAndTaskType(userId, LocalDate.now(), norm);
     }
 
+    @Transactional(readOnly = true)
+    public List<FoodRecommendationDto> getMealAlternatives(String username, String mealType, LocalDate date) {
+        User user = findUser(username);
+        LocalDate targetDate = date != null ? date : LocalDate.now();
+        String normSlot = normalizeMealType(mealType);
+        FitnessProfile profile = fitnessProfileRepository.findByUserId(user.getId()).orElse(null);
+
+        RemainingNutrition remaining = computeRemainingNutrition(user.getId(), profile, targetDate);
+        String currentMealName = resolveCurrentSlotMealName(username, user.getId(), profile, normSlot, targetDate);
+
+        return nutritionRecommendationEngine.recommendAlternativesForSlot(
+                profile, normSlot, remaining.calories(), remaining.proteinG(), currentMealName);
+    }
+
+    public FoodRecommendationDto replaceRecommendedMeal(String username, String mealType, String newMealName, LocalDate date) {
+        Object lock = userTaskLocks.computeIfAbsent(username, k -> new Object());
+        synchronized (lock) {
+            if (transactionTemplate != null) {
+                return transactionTemplate.execute(status -> doReplaceRecommendedMeal(username, mealType, newMealName, date));
+            }
+            return doReplaceRecommendedMeal(username, mealType, newMealName, date);
+        }
+    }
+
+    private FoodRecommendationDto doReplaceRecommendedMeal(String username, String mealType, String newMealName, LocalDate date) {
+        User user = findUser(username);
+        LocalDate targetDate = date != null ? date : LocalDate.now();
+        String normSlot = normalizeMealType(mealType);
+
+        if (dailyTaskCompletionRepository.existsByUserIdAndTaskDateAndTaskType(
+                user.getId(), targetDate, normSlot.toUpperCase(Locale.ROOT))) {
+            throw new InvalidRequestException(normSlot + " has already been completed for this date and cannot be replaced.");
+        }
+
+        FitnessProfile profile = fitnessProfileRepository.findByUserId(user.getId()).orElse(null);
+        FoodRecommendationDto eligible = nutritionRecommendationEngine.findEligibleFoodByName(profile, newMealName);
+        if (eligible == null) {
+            throw new InvalidRequestException("Selected meal alternative is not eligible for your dietary profile or restrictions.");
+        }
+
+        // Persist replacement in daily_meal_replacements without creating nutrition logs or awarding points
+        if (dailyMealReplacementRepository != null) {
+            String slotKey = normSlot.toUpperCase(Locale.ROOT);
+            DailyMealReplacement entity = dailyMealReplacementRepository
+                    .findByUserIdAndReplacementDateAndMealSlot(user.getId(), targetDate, slotKey)
+                    .orElseGet(DailyMealReplacement::new);
+            entity.setUser(user);
+            entity.setReplacementDate(targetDate);
+            entity.setMealSlot(slotKey);
+            entity.setMealName(eligible.getName());
+            entity.setCategory(eligible.getCategory());
+            entity.setServingSize(eligible.getServingSize());
+            entity.setCalories(eligible.getApproxCalories());
+            entity.setProteinG(eligible.getApproxProteinG());
+            entity.setCarbsG(eligible.getApproxCarbsG());
+            entity.setFatsG(eligible.getApproxFatsG());
+            entity.setReason(eligible.getReason());
+            dailyMealReplacementRepository.save(entity);
+        }
+        return eligible;
+    }
+
+    private record RemainingNutrition(int calories, BigDecimal proteinG) {}
+
+    private RemainingNutrition computeRemainingNutrition(Long userId, FitnessProfile profile, LocalDate targetDate) {
+        LocalDateTime weekAgo = LocalDate.now().minusDays(6).atStartOfDay();
+        LocalDateTime nowEnd = LocalDate.now().plusDays(1).atStartOfDay().minusNanos(1);
+        long recentWorkouts = workoutLogRepository.countByUserIdAndCompletedAtBetween(userId, weekAgo, nowEnd);
+        var target = nutritionRecommendationEngine.calculateTargets(profile, recentWorkouts);
+
+        if (!target.isCalculable()) {
+            return new RemainingNutrition(500, BigDecimal.valueOf(40));
+        }
+
+        List<NutritionLog> dayLogs = nutritionLogRepository
+                .findByUserIdAndLoggedDateOrderByCreatedAtDesc(userId, targetDate);
+        int consumedCal = dayLogs.stream().mapToInt(NutritionLog::getCalories).sum();
+        BigDecimal consumedPro = dayLogs.stream()
+                .map(NutritionLog::getProteinG)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        int remCal = Math.max(0, target.getTargetCalories() - consumedCal);
+        BigDecimal remPro = BigDecimal.valueOf(target.getProteinTargetG()).subtract(consumedPro).max(BigDecimal.ZERO);
+        return new RemainingNutrition(remCal, remPro);
+    }
+
+    private String resolveCurrentSlotMealName(String username, Long userId, FitnessProfile profile, String slot, LocalDate date) {
+        if (dailyMealReplacementRepository != null) {
+            Optional<DailyMealReplacement> override = dailyMealReplacementRepository
+                    .findByUserIdAndReplacementDateAndMealSlot(userId, date, normalizeMealType(slot).toUpperCase(Locale.ROOT));
+            if (override.isPresent()) {
+                return override.get().getMealName();
+            }
+        }
+        List<FoodRecommendationDto> recs = nutritionRecommendationEngine.recommendFoods(profile, 2000, BigDecimal.valueOf(50));
+        FoodRecommendationDto slotFood = selectFoodForSlot(recs, slot, profile);
+        return slotFood != null ? slotFood.getName() : null;
+    }
+
+    private FoodRecommendationDto toFoodDto(DailyMealReplacement entity) {
+        return new FoodRecommendationDto(
+                entity.getMealName(),
+                entity.getCategory(),
+                entity.getMealSlot(),
+                entity.getServingSize(),
+                entity.getCalories(),
+                entity.getProteinG(),
+                entity.getCarbsG(),
+                entity.getFatsG(),
+                entity.getReason()
+        );
+    }
+
     private FoodRecommendationDto selectFoodForSlot(List<FoodRecommendationDto> recs, String slot, FitnessProfile profile) {
         if (recs != null) {
             for (FoodRecommendationDto f : recs) {
@@ -355,6 +687,11 @@ public class DailyTaskService {
                     return f;
                 }
             }
+        }
+        List<FoodRecommendationDto> slotAlternatives = nutritionRecommendationEngine
+                .recommendAlternativesForSlot(profile, slot, 500, BigDecimal.valueOf(30), null);
+        if (slotAlternatives != null && !slotAlternatives.isEmpty()) {
+            return slotAlternatives.get(0);
         }
         boolean isVeg = profile != null && profile.getDietPreference() != null
                 && profile.getDietPreference().equalsIgnoreCase("Vegetarian");

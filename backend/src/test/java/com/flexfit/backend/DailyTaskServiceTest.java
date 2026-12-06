@@ -1,15 +1,19 @@
 package com.flexfit.backend;
 
 import com.flexfit.backend.dto.request.MealCompletionRequest;
+import com.flexfit.backend.dto.response.FoodRecommendationDto;
 import com.flexfit.backend.dto.response.RecommendedWorkoutDto;
 import com.flexfit.backend.dto.response.TaskCompletionResultDto;
+import com.flexfit.backend.dto.response.TaskItemDto;
 import com.flexfit.backend.dto.response.TodayTasksSummaryDto;
+import com.flexfit.backend.entity.DailyMealReplacement;
 import com.flexfit.backend.entity.DailyTaskCompletion;
 import com.flexfit.backend.entity.FitnessProfile;
 import com.flexfit.backend.entity.NutritionLog;
 import com.flexfit.backend.entity.User;
 import com.flexfit.backend.entity.WorkoutLog;
 import com.flexfit.backend.exception.InvalidRequestException;
+import com.flexfit.backend.repository.DailyMealReplacementRepository;
 import com.flexfit.backend.repository.DailyTaskCompletionRepository;
 import com.flexfit.backend.repository.FitnessProfileRepository;
 import com.flexfit.backend.repository.NutritionLogRepository;
@@ -62,6 +66,8 @@ class DailyTaskServiceTest {
     private NutritionRecommendationEngine nutritionRecommendationEngine;
     @Mock
     private ChallengeService challengeService;
+    @Mock
+    private DailyMealReplacementRepository dailyMealReplacementRepository;
 
     private DailyTaskService dailyTaskService;
 
@@ -80,7 +86,8 @@ class DailyTaskServiceTest {
                 workoutService,
                 workoutRecommendationEngine,
                 nutritionRecommendationEngine,
-                challengeService
+                challengeService,
+                dailyMealReplacementRepository
         );
 
         testUser = new User("Fitness Champion", "champion1", "champ@flexfit.test", "hash");
@@ -243,7 +250,6 @@ class DailyTaskServiceTest {
         when(userRepository.findByUsername("champion1")).thenReturn(Optional.of(testUser));
         when(dailyTaskCompletionRepository.findByUserIdAndTaskDate(10L, today))
                 .thenReturn(List.of(workoutDone, breakfastDone));
-        when(workoutService.getRecommendationsForUser("champion1")).thenReturn(Collections.emptyList());
         when(fitnessProfileRepository.findByUserId(10L)).thenReturn(Optional.of(testProfile));
         when(nutritionRecommendationEngine.recommendFoods(eq(testProfile), anyInt(), any()))
                 .thenReturn(Collections.emptyList());
@@ -260,5 +266,97 @@ class DailyTaskServiceTest {
         assertTrue(summary.getWorkoutTask().isCompleted());
         assertEquals("Completed", summary.getWorkoutTask().getStatus());
         assertEquals(20, summary.getWorkoutTask().getPointsAwarded());
+    }
+
+    @Test
+    @DisplayName("Verification method normalization maps valid labels and falls back to Self-reported")
+    void testNormalizeVerificationMethod() {
+        assertEquals("Client-assisted (AI Camera)", DailyTaskService.normalizeVerificationMethod("AI-verified"));
+        assertEquals("Client-assisted (AI Camera)", DailyTaskService.normalizeVerificationMethod("ai_verified"));
+        assertEquals("Device-assisted", DailyTaskService.normalizeVerificationMethod("Device-assisted"));
+        assertEquals("Device-assisted", DailyTaskService.normalizeVerificationMethod("device"));
+        assertEquals("Self-reported", DailyTaskService.normalizeVerificationMethod("Self-reported"));
+        assertEquals("Self-reported", DailyTaskService.normalizeVerificationMethod("unknown-spoofed"));
+        assertEquals("Self-reported", DailyTaskService.normalizeVerificationMethod(null));
+    }
+
+    @Test
+    @DisplayName("Active workout completion records verification label in notes and awards fixed 20 points")
+    void testCompleteActiveWorkoutWithVerificationLabel() {
+        LocalDate today = LocalDate.now();
+        when(userRepository.findByUsername("champion1")).thenReturn(Optional.of(testUser));
+        when(dailyTaskCompletionRepository.findByUserIdAndTaskDateAndTaskType(10L, today, "WORKOUT"))
+                .thenReturn(Optional.empty());
+        when(fitnessProfileRepository.findByUserId(10L)).thenReturn(Optional.of(testProfile));
+        when(workoutRecommendationEngine.estimateCalories("Strength", 32, new BigDecimal("75.0"))).thenReturn(220);
+
+        WorkoutLog[] capturedLog = new WorkoutLog[1];
+        when(workoutLogRepository.save(any(WorkoutLog.class))).thenAnswer(inv -> {
+            WorkoutLog log = inv.getArgument(0);
+            log.setId(101L);
+            capturedLog[0] = log;
+            return log;
+        });
+        when(dailyTaskCompletionRepository.save(any(DailyTaskCompletion.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(dailyTaskCompletionRepository.sumPointsByUserIdAndTaskDate(10L, today)).thenReturn(20L);
+        when(userChallengeRepository.sumCompletedPointsByUserId(10L)).thenReturn(0L);
+        when(dailyTaskCompletionRepository.sumPointsByUserId(10L)).thenReturn(20L);
+
+        TaskCompletionResultDto result = dailyTaskService.completeRecommendedWorkout(
+                "champion1", "Lower Body Strength", "Strength", 32, null,
+                "AI-verified", "AI-verified: 2, Self-reported: 1");
+
+        assertFalse(result.isDuplicate());
+        assertEquals(DailyTaskService.POINTS_WORKOUT, result.getPointsAwarded());
+        assertNotNull(capturedLog[0]);
+        assertTrue(capturedLog[0].getNotes().contains("Completed via Active Workout"));
+        assertTrue(capturedLog[0].getNotes().contains("Verification: Client-assisted (AI Camera)"));
+        assertTrue(capturedLog[0].getNotes().contains("AI-verified: 2, Self-reported: 1"));
+    }
+
+    @Test
+    @DisplayName("getTodayTasksSummary populates macro targets and replaceRecommendedMeal persists to repository without logs or points")
+    void testMealMacrosAndReplacementPersistence() {
+        LocalDate today = LocalDate.now();
+        testProfile.setDietPreference("Vegetarian");
+        when(userRepository.findByUsername("champion1")).thenReturn(Optional.of(testUser));
+        when(fitnessProfileRepository.findByUserId(10L)).thenReturn(Optional.of(testProfile));
+        when(dailyTaskCompletionRepository.existsByUserIdAndTaskDateAndTaskType(10L, today, "BREAKFAST"))
+                .thenReturn(false);
+        when(nutritionRecommendationEngine.findEligibleFoodByName(testProfile, "Besan Chilla & Mint Chutney"))
+                .thenReturn(new FoodRecommendationDto(
+                        "Besan Chilla & Mint Chutney", "Vegetarian", "Breakfast / Snacks",
+                        "2 chillas (160 g)", 240, 14, 28, 7, "Selected replacement"));
+
+        DailyMealReplacement[] stored = new DailyMealReplacement[1];
+        when(dailyMealReplacementRepository.findByUserIdAndReplacementDateAndMealSlot(10L, today, "BREAKFAST"))
+                .thenAnswer(inv -> Optional.ofNullable(stored[0]));
+        when(dailyMealReplacementRepository.save(any(DailyMealReplacement.class))).thenAnswer(inv -> {
+            DailyMealReplacement entity = inv.getArgument(0);
+            if (entity.getId() == null) entity.setId(500L);
+            stored[0] = entity;
+            return entity;
+        });
+
+        FoodRecommendationDto replaced = dailyTaskService.replaceRecommendedMeal(
+                "champion1", "Breakfast", "Besan Chilla & Mint Chutney", today);
+        assertEquals("Besan Chilla & Mint Chutney", replaced.getName());
+        verify(dailyMealReplacementRepository, times(1)).save(any(DailyMealReplacement.class));
+        verify(nutritionLogRepository, never()).save(any());
+        verify(dailyTaskCompletionRepository, never()).save(any());
+
+        when(dailyMealReplacementRepository.findByUserIdAndReplacementDate(10L, today))
+                .thenAnswer(inv -> List.of(stored[0]));
+        when(dailyTaskCompletionRepository.findByUserIdAndTaskDate(10L, today)).thenReturn(Collections.emptyList());
+        when(nutritionRecommendationEngine.recommendFoods(eq(testProfile), anyInt(), any()))
+                .thenReturn(Collections.emptyList());
+
+        TodayTasksSummaryDto summary = dailyTaskService.getTodayTasksSummary("champion1");
+        TaskItemDto breakfast = summary.getMealTasks().get(0);
+        assertEquals("Besan Chilla & Mint Chutney", breakfast.getTitle());
+        assertEquals(240, breakfast.getCalories());
+        assertEquals(14, breakfast.getProteinG());
+        assertEquals(28, breakfast.getCarbsG());
+        assertEquals(7, breakfast.getFatsG());
     }
 }

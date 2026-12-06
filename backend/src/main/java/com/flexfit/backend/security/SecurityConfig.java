@@ -1,5 +1,6 @@
 package com.flexfit.backend.security;
 
+import jakarta.servlet.http.Cookie;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
@@ -20,6 +21,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
 
 @Configuration
 @EnableWebSecurity
@@ -72,7 +74,30 @@ public class SecurityConfig {
         http
                 .securityMatcher("/api/**", "/actuator/**")
                 .cors(Customizer.withDefaults())
-                .csrf(AbstractHttpConfigurer::disable)
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(new HttpSessionCsrfTokenRepository())
+                        .ignoringRequestMatchers(request -> {
+                            String path = request.getRequestURI();
+                            if (path != null && (path.startsWith("/api/v1/auth/") || path.startsWith("/actuator/"))) {
+                                return true;
+                            }
+                            String authHeader = request.getHeader(HttpHeaders.AUTHORIZATION);
+                            if (authHeader != null && authHeader.startsWith("Bearer ")) {
+                                return true;
+                            }
+                            Cookie[] cookies = request.getCookies();
+                            if (cookies != null) {
+                                for (Cookie cookie : cookies) {
+                                    if (cookieName.equals(cookie.getName())
+                                            && cookie.getValue() != null
+                                            && !cookie.getValue().isBlank()) {
+                                        return false;
+                                    }
+                                }
+                            }
+                            return true;
+                        })
+                )
                 .exceptionHandling(exception -> exception.authenticationEntryPoint(unauthorizedHandler))
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
@@ -80,7 +105,8 @@ public class SecurityConfig {
                                 "/api/v1/auth/**",
                                 "/api/v1/health",
                                 "/api/v1/ping",
-                                "/actuator/**"
+                                "/actuator/health",
+                                "/actuator/health/**"
                         ).permitAll()
                         .anyRequest().authenticated()
                 );

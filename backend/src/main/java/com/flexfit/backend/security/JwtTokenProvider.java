@@ -6,6 +6,7 @@ import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -13,6 +14,7 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.util.Date;
 
 @Component
@@ -22,12 +24,19 @@ public class JwtTokenProvider {
 
     private final SecretKey key;
     private final long expirationMs;
+    private final Clock clock;
 
+    @Autowired
     public JwtTokenProvider(
             @Value("${flexfit.jwt.secret:}") String secret,
             @Value("${flexfit.jwt.expiration-ms:86400000}") long expirationMs) {
+        this(secret, expirationMs, Clock.systemUTC());
+    }
+
+    public JwtTokenProvider(String secret, long expirationMs, Clock clock) {
         this.key = deriveKey(secret);
         this.expirationMs = expirationMs;
+        this.clock = clock != null ? clock : Clock.systemUTC();
     }
 
     private SecretKey deriveKey(String secret) {
@@ -51,7 +60,7 @@ public class JwtTokenProvider {
     }
 
     public String generateToken(String username, Long userId, String role) {
-        Date now = new Date();
+        Date now = Date.from(clock.instant());
         Date expiryDate = new Date(now.getTime() + expirationMs);
 
         return Jwts.builder()
@@ -64,24 +73,21 @@ public class JwtTokenProvider {
                 .compact();
     }
 
-    public String getUsernameFromToken(String token) {
-        Claims claims = Jwts.parser()
+    private Claims parseClaims(String token) {
+        return Jwts.parser()
                 .verifyWith(key)
+                .clock(() -> Date.from(clock.instant()))
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
+    }
 
-        return claims.getSubject();
+    public String getUsernameFromToken(String token) {
+        return parseClaims(token).getSubject();
     }
 
     public Long getUserIdFromToken(String token) {
-        Claims claims = Jwts.parser()
-                .verifyWith(key)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
-
-        Object userId = claims.get("userId");
+        Object userId = parseClaims(token).get("userId");
         if (userId instanceof Number number) {
             return number.longValue();
         }
@@ -90,10 +96,7 @@ public class JwtTokenProvider {
 
     public boolean validateToken(String token) {
         try {
-            Jwts.parser()
-                    .verifyWith(key)
-                    .build()
-                    .parseSignedClaims(token);
+            parseClaims(token);
             return true;
         } catch (JwtException | IllegalArgumentException e) {
             logger.warn("Invalid JWT token: {}", e.getMessage());

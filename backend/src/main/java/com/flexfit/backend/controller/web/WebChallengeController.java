@@ -9,6 +9,7 @@ import com.flexfit.backend.service.AuthService;
 import com.flexfit.backend.service.ChallengeService;
 import com.flexfit.backend.service.LeaderboardService;
 import com.flexfit.backend.service.ProfileService;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Controller;
@@ -53,6 +54,8 @@ public class WebChallengeController {
             redirectAttributes.addFlashAttribute("successMessage", "Challenge joined! Progress updates automatically as you log workouts and meals.");
         } catch (DuplicateResourceException | InvalidRequestException ex) {
             redirectAttributes.addFlashAttribute("errorMessage", ex.getMessage());
+        } catch (DataIntegrityViolationException ex) {
+            redirectAttributes.addFlashAttribute("errorMessage", "You have already joined this challenge.");
         }
         return "redirect:/challenges";
     }

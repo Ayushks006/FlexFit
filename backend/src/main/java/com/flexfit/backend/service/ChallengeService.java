@@ -17,6 +17,7 @@ import com.flexfit.backend.repository.UserChallengeRepository;
 import com.flexfit.backend.repository.UserRepository;
 import com.flexfit.backend.repository.WorkoutLogRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -65,6 +66,11 @@ public class ChallengeService {
     @Transactional
     public ChallengesOverviewDto getChallengesOverview(String username) {
         User user = findUser(username);
+        return getChallengesOverview(user);
+    }
+
+    @Transactional
+    public ChallengesOverviewDto getChallengesOverview(User user) {
         syncProgressForUser(user.getId());
 
         List<Challenge> activeChallenges = challengeRepository.findByActiveTrueOrderByIdAsc();
@@ -152,8 +158,12 @@ public class ChallengeService {
         participation.setCompleted(false);
         participation.setJoinedAt(LocalDateTime.now());
 
-        UserChallenge saved = userChallengeRepository.save(participation);
-        return mapToViewDto(challenge, saved);
+        try {
+            UserChallenge saved = userChallengeRepository.saveAndFlush(participation);
+            return mapToViewDto(challenge, saved);
+        } catch (DataIntegrityViolationException ex) {
+            throw new DuplicateResourceException("You have already joined '" + challenge.getTitle() + "'");
+        }
     }
 
     @Transactional
@@ -200,18 +210,31 @@ public class ChallengeService {
                 ? challenge.getCategory().trim().toLowerCase(Locale.ROOT)
                 : "";
         LocalDate joinedDate = joinedAt != null ? joinedAt.toLocalDate() : LocalDate.now();
+        LocalDate today = LocalDate.now();
 
         if (category.contains("nutrition")) {
             return (int) meals.stream()
                     .map(NutritionLog::getLoggedDate)
-                    .filter(d -> d != null && !d.isBefore(joinedDate))
+                    .filter(d -> d != null && !d.isBefore(joinedDate) && !d.isAfter(today))
                     .distinct()
                     .count();
         }
 
+        if (category.contains("consistency")) {
+            return (int) workouts.stream()
+                    .filter(w -> w.getCompletedAt() != null && (joinedAt == null || !w.getCompletedAt().isBefore(joinedAt)))
+                    .map(w -> w.getCompletedAt().toLocalDate())
+                    .filter(d -> !d.isAfter(today))
+                    .distinct()
+                    .count();
+        }
+
+        boolean requiresMinCardioDuration = category.contains("cardio");
         return (int) workouts.stream()
                 .filter(w -> w.getCompletedAt() != null && (joinedAt == null || !w.getCompletedAt().isBefore(joinedAt)))
+                .filter(w -> !w.getCompletedAt().toLocalDate().isAfter(today))
                 .filter(w -> matchesWorkoutCategory(category, w.getWorkoutType()))
+                .filter(w -> !requiresMinCardioDuration || (w.getDurationMin() != null && w.getDurationMin() >= 20))
                 .count();
     }
 
